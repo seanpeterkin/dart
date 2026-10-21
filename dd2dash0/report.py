@@ -1,0 +1,74 @@
+"""Migration report: what moved, what was approximated, what needs a human."""
+import json
+import os
+from collections import Counter
+
+ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴"}
+
+
+def write(out_dir, dash_reports, mon_reports, channels, validation=None):
+    validation = validation or {}
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "migration-report.json"), "w") as f:
+        json.dump({"dashboards": dash_reports, "monitors": mon_reports, "channels": channels,
+                   "validation": validation}, f, indent=2)
+
+    widgets = [w for d in dash_reports for w in d["widgets"]]
+    wc = Counter(w["status"] for w in widgets)
+    mc = Counter(m["status"] for m in mon_reports)
+    L = ["# Datadog → Dash0 migration report", ""]
+    L += ["| | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |", "|---|---|---|---|---|",
+          f"| Dashboards | {len(dash_reports)} | | | |",
+          f"| Widgets | {len(widgets)} | {wc['translated']} | {wc['approximated']} | {wc['manual']} |",
+          f"| Monitors | {len(mon_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |", ""]
+    if validation:
+        vc = Counter(v["result"] for v in validation.values())
+        L += [f"**Validated against Dash0:** {vc['data']} queries return data, {vc['empty']} parse but return "
+              f"no data yet, {vc['error']} rejected.", ""]
+    L += ["Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, "
+          "a human should finish it", ""]
+
+    L += ["## Notification channels", ""]
+    if channels:
+        L += ["| Datadog handle | Dash0 channel type | Terraform key |", "|---|---|---|"]
+        for k, c in sorted(channels.items()):
+            L.append(f"| `{c['handle']}` | {c['type']} | `{k}` |")
+        L += ["", "Set the secrets in `terraform/terraform.tfvars` (see the `.example`).", ""]
+    else:
+        L += ["None found in monitor messages.", ""]
+
+    L += ["## Monitors → check rules", ""]
+    for m in mon_reports:
+        L.append(f"### {ICON[m['status']]} {m['monitor']}")
+        L.append(f"Datadog ({m['type']}): `{m['query']}`  ")
+        if m.get("promql"):
+            v = validation.get(m.get("promql_validate") or "", {})
+            L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")
+        for n in m["notes"]:
+            L.append(f"- {n}")
+        L.append("")
+
+    L += ["## Dashboards", ""]
+    for d in dash_reports:
+        L.append(f"### {d['title']}  →  `dashboards/{d['file']}`")
+        L += ["| Widget | Type | Status | Notes |", "|---|---|---|---|"]
+        for w in d["widgets"]:
+            notes = "<br>".join(w["notes"]) or ""
+            vals = [validation.get(q.get("validate") or "", {}) for q in w["queries"]]
+            badges = " ".join(_vbadge(v) for v in vals if v)
+            L.append(f"| {w['widget']} | {w['type']} | {ICON[w['status']]} {badges} | {notes} |")
+        L.append("")
+        L.append("<details><summary>Query translations</summary>\n")
+        for w in d["widgets"]:
+            for q in w["queries"]:
+                L.append(f"- **{w['widget']}**  \n  DD: `{q['datadog']}`  \n  Dash0: `{q['promql']}`")
+        L.append("\n</details>\n")
+    with open(os.path.join(out_dir, "migration-report.md"), "w") as f:
+        f.write("\n".join(L))
+    return wc, mc
+
+
+def _vbadge(v):
+    if not v:
+        return ""
+    return {"data": "· ✔ returns data", "empty": "· ∅ no data yet", "error": f"· ✖ {v.get('error', '')}"}[v["result"]]

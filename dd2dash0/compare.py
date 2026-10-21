@@ -1,0 +1,124 @@
+"""
+Side-by-side spot check: evaluate each Datadog monitor's query in Datadog and
+the translated check rule expression in Dash0, right now, and print both.
+
+This is what convinces people the migration kept the semantics: the same
+alert condition yields the same numbers on both platforms, per group.
+"""
+import json
+import re
+import time
+
+import requests
+
+from .clients import Dash0, Datadog
+from .monitors import _LOG_MON, _METRIC_MON, _secs, window
+
+ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg", "percentile": "avg"}
+
+
+def _dd_metric(dd, expr, tagg, win):
+    secs = _secs(win)
+    method = ROLLUP[tagg]
+    # one rollup bucket covering the monitor window
+    q = re.sub(r"(\{[^}]*\}(?:\s*by\s*\{[^}]*\})?)((?:\.\w+\([^()]*\))*)",
+               lambda m: m.group(1) + re.sub(r"\.rollup\([^)]*\)", "", m.group(2)) + f".rollup({method}, {secs})", expr)
+    end = _aligned(secs)
+    r = requests.get(dd.base + "/api/v1/query", headers=dd.h, timeout=60,
+                     params={"from": end - secs, "to": end, "query": q})
+    r.raise_for_status()
+    groups = [g.strip() for g in re.findall(r"by\s*\{([^}]*)\}", expr)[0].split(",")] if re.search(r"by\s*\{", expr) else []
+    out = {}
+    for s in r.json().get("series", []):
+        pts = [(p[0], p[1]) for p in s.get("pointlist", []) if p[1] is not None]
+        if pts:
+            out[_key(s.get("scope", ""), groups)] = pts[-1][1]
+    return out, end
+
+
+def _aligned(secs):
+    """End of the last complete rollup bucket, so both platforms see the same window."""
+    return (int(time.time()) // secs) * secs
+
+
+def _dd_logs(dd, q):
+    m = _LOG_MON.match(q)
+    chain = dict(re.findall(r'\.(\w+)\(([^)]*)\)', m.group("chain")))
+    win = chain.get("last", '"5m"').strip('"')
+    groups = [g.strip().strip('"') for g in chain.get("by", "").split(",") if g.strip().strip('"')]
+    secs = _secs(win)
+    end = _aligned(60)
+    body = {"compute": [{"aggregation": "count", "type": "total"}],
+            "filter": {"from": str((end - secs) * 1000), "to": str(end * 1000), "query": m.group("q").replace('\\"', '"')},
+            "group_by": [{"facet": g, "limit": 50} for g in groups]}
+    r = requests.post(dd.base + "/api/v2/logs/analytics/aggregate", headers={**dd.h, "Content-Type": "application/json"},
+                      data=json.dumps(body), timeout=60)
+    r.raise_for_status()
+    out = {}
+    for b in r.json().get("data", {}).get("buckets", []):
+        k = ",".join(str(v).lower() for _, v in sorted(b.get("by", {}).items()))
+        out[k or "*"] = b["computes"]["c0"]
+    return out, end
+
+
+def _key(scope, groups):
+    tags = dict(p.partition(":")[::2] for p in scope.split(",") if ":" in p)
+    return ",".join(sorted(tags.get(g, "").lower() for g in groups)) or "*"
+
+
+def _d0(d0, expr, at=None):
+    e = re.sub(r"\s*(>=|<=|>|<|==|!=)\s*\$__threshold\s*$", "", expr)
+    data = {"query": e, "dataset": d0.dataset}
+    if at:
+        data["time"] = at
+    r = requests.post(f"{d0.base}/api/prometheus/api/v1/query", headers=d0.h, timeout=60, data=data)
+    body = r.json()
+    out = {}
+    for s in body.get("data", {}).get("result", []):
+        vals = [str(v).lower() for k, v in sorted(s["metric"].items()) if k != "deployment_environment_name"]
+        out[",".join(sorted(vals)) or "*"] = float(s["value"][1])
+    return out
+
+
+def compare(report_path):
+    rep = json.load(open(report_path))
+    dd, d0 = Datadog(), Dash0()
+    rows = []
+    for m in rep["monitors"]:
+        if not m.get("promql") or m["status"] == "manual":
+            continue
+        q = m["query"]
+        try:
+            if m["type"] == "log alert":
+                ddv, at = _dd_logs(dd, q)
+            else:
+                mm = _METRIC_MON.match(q)
+                if not mm:
+                    rows.append((m["monitor"], "(change/anomaly monitor: not spot-checked)", {}, {}))
+                    continue
+                ddv, at = _dd_metric(dd, mm.group("expr"), mm.group("tagg"), window(mm.group("win")))
+            d0v = _d0(d0, m["promql"], at)
+        except Exception as e:  # noqa: BLE001
+            rows.append((m["monitor"], f"error: {e}", {}, {}))
+            continue
+        rows.append((m["monitor"], "", ddv, d0v))
+
+    for name, note, ddv, d0v in rows:
+        print(f"\n{name}")
+        if note:
+            print(f"  {note}")
+            continue
+        keys = sorted(set(ddv) | set(d0v))
+        if not keys:
+            print("  no series on either side")
+        for k in keys[:12]:
+            a, b = ddv.get(k), d0v.get(k)
+            diff = ""
+            if a is not None and b is not None:
+                base = max(abs(a), abs(b), 1e-9)
+                diff = f"  Δ {100 * abs(a - b) / base:.0f}%"
+            print(f"  {k[:40]:40s}  datadog={_fmt(a):>12s}  dash0={_fmt(b):>12s}{diff}")
+
+
+def _fmt(v):
+    return "-" if v is None else (f"{v:.4g}")

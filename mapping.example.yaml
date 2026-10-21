@@ -1,0 +1,16 @@
+# Override any default in dd2dash0/mapping.py. Only list what differs.
+# Pass with: ./dd2dash0.sh convert --mapping mapping.example.yaml ...
+
+tags:
+  # Your services set deployment.environment instead of deployment.environment.name
+  env: deployment.environment
+  # A custom Datadog tag that came from an OTel resource attribute
+  team: team.name
+
+host_metrics:
+  # A Datadog Agent metric you want pointed at a specific OTel metric
+  system.mem.pct_usable:
+    expr: '{agg} by ({by}) (sum by (host_name{,by}) ({otel_metric_name="system.memory.utilization", system_memory_state=~"free|cached|buffered"{filters}}))'
+
+# Labels compared case-sensitively (Datadog lowercases tag values, so others use (?i) regexes)
+case_sensitive_labels: [service_name, deployment_environment_name, host_name, service_version, k8s_namespace_name]
