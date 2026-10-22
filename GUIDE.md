@@ -1,12 +1,8 @@
-# Migrating Datadog dashboards and monitors to Dash0 with dd2dash0
+# Expedite migration of assets to Dash0 using migration-tool
 
-Last updated: October 21, 2026
+migration-tool (the `dd2dash0` CLI) exports Datadog dashboards and monitors, converts them to Dash0 dashboards and check rules that query your OpenTelemetry data, and generates a Terraform module to manage them.
 
-`dd2dash0` exports your Datadog dashboards and monitors, translates them to Dash0 dashboards and check rules on top of your OpenTelemetry data, and writes a Terraform module that manages them. This guide takes a team from first export to cutover.
-
-## The workflow at a glance
-
-A typical migration takes six steps, and only the last one changes what on-call engineers see.
+## The workflow
 
 1. **Dual-ship telemetry.** Add a Dash0 exporter next to the Datadog exporter in your OpenTelemetry Collector so both platforms receive the same data.
 2. **Export.** `dd2dash0 export` saves your Datadog dashboards, monitors and metric metadata as JSON.
@@ -48,10 +44,11 @@ The Datadog keys only need read access: the tool never changes anything in Datad
 
 ## Install and configure
 
-Unpack the `dd2dash0` folder your Dash0 team shared, install the two dependencies, and put credentials in a `.env` file next to the tool.
+Clone the repository, install the two dependencies, and put credentials in a `.env` file in the repository folder.
 
 ```bash
-cd dd2dash0
+git clone https://github.com/seanpeterkin/migration-tool.git
+cd migration-tool
 pip3 install -r requirements.txt
 ```
 
@@ -96,7 +93,7 @@ Keep `.env` out of version control. The generated output, by contrast, is meant 
 
 Title filters and ids combine: a dashboard is exported when it matches any filter or any id. With neither flag, every dashboard is exported.
 
-Migrating one team at a time works well: each team reviews its own report and owns its own pull request. The bundle contains no secrets, so it can also be exported by the customer and sent to whoever runs the conversion.
+Migrating one team at a time keeps each report small enough to review. The bundle contains no secrets, so it can be exported on one machine and converted on another.
 
 ## Step 2: Convert and validate
 
@@ -143,7 +140,7 @@ Open `dash0/migration-report.md`. It opens with totals, then lists every monitor
 | No data yet | Valid PromQL, no matching series | Expected for week-over-week comparisons, new metrics or rare events; otherwise check names with the mapping file |
 | Rejected | Dash0 returned a parse or evaluation error | Fix the YAML or the mapping and re-run convert |
 
-A good working pattern:
+Work through it in this order:
 
 1. Fix naming problems in the mapping file first, because one entry can fix many queries at once. Re-run convert.
 2. Fix the remaining items directly in the YAML files under `dashboards/` and `check-rules/`.
@@ -251,7 +248,7 @@ The quickest way to find the right names is to query Dash0 directly, for example
 
 ## What translates
 
-Most metric, APM and log content translates directly; Datadog-only features are flagged, never guessed.
+Metric, APM and log queries translate directly. Datadog-only features are flagged for review.
 
 | Datadog | Dash0 | Status |
 | --- | --- | --- |
@@ -278,7 +275,7 @@ Monitor options without a check-rule equivalent (`notify_no_data`, `evaluation_d
 
 ## Known differences
 
-These are expected and worth telling the team about before cutover, so nobody mistakes them for migration bugs.
+Expect these differences between the two platforms:
 
 | Area | What you will see | Why |
 | --- | --- | --- |
