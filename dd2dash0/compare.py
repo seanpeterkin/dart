@@ -6,10 +6,12 @@ This is what convinces people the migration kept the semantics: the same
 alert condition yields the same numbers on both platforms, per group.
 """
 import json
+import os
 import re
 import time
 
 import requests
+import yaml
 
 from .clients import Dash0, Datadog
 from .monitors import _LOG_MON, _METRIC_MON, _secs, window
@@ -118,6 +120,44 @@ def compare(report_path):
                 base = max(abs(a), abs(b), 1e-9)
                 diff = f"  Δ {100 * abs(a - b) / base:.0f}%"
             print(f"  {k[:40]:40s}  datadog={_fmt(a):>12s}  dash0={_fmt(b):>12s}{diff}")
+
+
+def compare_synthetics(report_path):
+    """Datadog's latest result per location vs. a fresh Dash0 test run of the converted check."""
+    rep = json.load(open(report_path))
+    tests = [e for e in rep.get("synthetics", []) if e.get("file")]
+    if not tests:
+        return
+    dd, d0 = Datadog(), Dash0()
+    out_dir = os.path.dirname(report_path)
+    print("\nSynthetic tests (Datadog latest result vs. Dash0 test run now)")
+    for e in tests:
+        print(f"\n{e['test']}")
+        latest = {}
+        for r in dd.synthetic_results(e["id"]):
+            loc = r.get("probe_dc", "?")
+            if loc not in latest or r.get("check_time", 0) > latest[loc].get("check_time", 0):
+                latest[loc] = r
+        for loc, r in sorted(latest.items()):
+            res = r.get("result") or {}
+            ok = res.get("passed", r.get("status") == 0)
+            total = (res.get("timings") or {}).get("total")
+            print(f"  datadog  {loc:22s} {'passed' if ok else 'FAILED':7s}"
+                  + (f" {total:7.0f} ms" if total is not None else ""))
+        if not latest:
+            print("  datadog  no results yet")
+        doc = yaml.safe_load(open(os.path.join(out_dir, "synthetic-checks", e["file"])))
+        att, err = d0.test_synthetic_check(doc)
+        if err:
+            print(f"  dash0    error: {err}")
+            continue
+        failed = att.get("failedCriticalAssertions") or []
+        ok = not failed and not att.get("errorType")
+        print(f"  dash0    {att.get('location', '?'):22s} {'passed' if ok else 'FAILED':7s}"
+              f" {(att.get('duration') or 0) / 1e6:7.0f} ms   HTTP {att.get('statusCode')}, "
+              f"{len(att.get('passedCriticalAssertions') or [])}/{len(att.get('passedCriticalAssertions') or []) + len(failed)} assertions")
+        for f in failed:
+            print(f"           ✖ {f.get('explanation')}")
 
 
 def _fmt(v):

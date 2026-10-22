@@ -1,6 +1,6 @@
 # dd2dash0
 
-Migrates Datadog dashboards and monitors to Dash0 dashboards and check rules, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
+Migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboards, check rules and synthetic checks, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
 
 **Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting.
 
@@ -28,9 +28,9 @@ cd dash0/terraform && terraform init && terraform plan
 
 | Command | Purpose |
 | --- | --- |
-| `export` | Save dashboards, monitors and metric types from Datadog |
-| `convert` | Write Dash0 YAML, the Terraform module and a migration report (`--validate` checks every query against Dash0) |
+| `export` | Save dashboards, monitors, synthetic tests and metric types from Datadog |
+| `convert` | Write Dash0 YAML, the Terraform module and a migration report (`--validate` checks every query against Dash0 and test-runs each synthetic check) |
 | `migrate` | `export` + `convert` in one run |
-| `compare` | Evaluate each monitor in Datadog and its check rule in Dash0 and print both values |
+| `compare` | Evaluate each monitor and synthetic test in Datadog and Dash0 and print both results |
 
 Run `./dd2dash0.sh <command> --help` for all flags.

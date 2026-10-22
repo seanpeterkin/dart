@@ -5,6 +5,7 @@ official dash0hq/dash0 provider.
 Layout (all paths relative to the output directory):
   dashboards/*.yaml          Perses dashboards   (also usable with `dash0 apply -f`)
   check-rules/*.yaml         PrometheusRule docs (also usable with `dash0 apply -f`)
+  synthetic-checks/*.yaml    Dash0SyntheticCheck docs (also usable with `dash0 apply -f`)
   terraform/*.tf             this module; reads the YAML above with file()
 
 Keeping the YAML as plain files means engineers edit dashboards and rules as
@@ -26,10 +27,11 @@ def _hcl_str(s):
     return json.dumps(s)
 
 
-def write(out_dir, dashboards, rules, channels, dataset):
+def write(out_dir, dashboards, rules, channels, dataset, synthetics=()):
     """
     dashboards: [(key, filename)]
     rules:      [(key, filename, [channel_keys])]
+    synthetics: [(key, filename, [channel_keys])]
     channels:   {channel_key: {"type", "target", "handle"}}
     """
     tf = os.path.join(out_dir, "terraform")
@@ -157,12 +159,46 @@ resource "dash0_notification_channel" "migrated" {
 ''']
     _w(tf, "notification_channels.tf", "\n".join(lines))
 
+    lines = ["locals {", "  # key => YAML file under ../synthetic-checks and the notification channels it routes to",
+             "  synthetic_checks = {"]
+    for key, fn, chans in synthetics:
+        lines.append(f"    {hcl_key(key)} = {{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
+    lines += ["  }", "",
+              "  synthetic_check_docs = {",
+              '    for k, v in local.synthetic_checks : k => yamldecode(file("${path.module}/../synthetic-checks/${v.file}"))',
+              "  }", "",
+              "  synthetic_check_channel_ids = {",
+              "    for k, v in local.synthetic_checks : k => [",
+              "      for c in v.channels : dash0_notification_channel.migrated[c].id",
+              "      if contains(keys(dash0_notification_channel.migrated), c)",
+              "    ]",
+              "  }",
+              "}", "",
+              '''resource "dash0_synthetic_check" "migrated" {
+  for_each = local.synthetic_checks
+
+  # Synthetic checks take channel UUIDs in spec.notifications.channels.
+  synthetic_check_yaml = yamlencode(merge(local.synthetic_check_docs[each.key], {
+    spec = merge(local.synthetic_check_docs[each.key].spec, {
+      notifications = merge(local.synthetic_check_docs[each.key].spec.notifications, {
+        channels = local.synthetic_check_channel_ids[each.key]
+      })
+    })
+  }))
+}
+''']
+    _w(tf, "synthetic_checks.tf", "\n".join(lines))
+
     _w(tf, "outputs.tf", '''output "dashboard_urls" {
   value = { for k, d in dash0_dashboard.migrated : k => d.url }
 }
 
 output "check_rule_urls" {
   value = { for k, r in dash0_check_rule.migrated : k => r.url }
+}
+
+output "synthetic_check_urls" {
+  value = { for k, s in dash0_synthetic_check.migrated : k => s.url }
 }
 ''')
 

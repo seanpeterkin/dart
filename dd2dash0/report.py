@@ -3,15 +3,16 @@ import json
 import os
 from collections import Counter
 
-ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴"}
+ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴", "skipped": "⏭️"}
 
 
-def write(out_dir, dash_reports, mon_reports, channels, validation=None):
+def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_reports=()):
     validation = validation or {}
+    syn_reports = list(syn_reports)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "migration-report.json"), "w") as f:
-        json.dump({"dashboards": dash_reports, "monitors": mon_reports, "channels": channels,
-                   "validation": validation}, f, indent=2)
+        json.dump({"dashboards": dash_reports, "monitors": mon_reports, "synthetics": syn_reports,
+                   "channels": channels, "validation": validation}, f, indent=2)
 
     widgets = [w for d in dash_reports for w in d["widgets"]]
     wc = Counter(w["status"] for w in widgets)
@@ -20,7 +21,10 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None):
     L += ["| | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |", "|---|---|---|---|---|",
           f"| Dashboards | {len(dash_reports)} | | | |",
           f"| Widgets | {len(widgets)} | {wc['translated']} | {wc['approximated']} | {wc['manual']} |",
-          f"| Monitors | {len(mon_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |", ""]
+          f"| Monitors | {len(mon_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |"]
+    sc = Counter(e["status"] for e in syn_reports)
+    L += [f"| Synthetic tests | {len(syn_reports)} | {sc['translated']} | {sc['approximated']} | "
+          f"{sc['manual']} |" + (f" ({sc['skipped']} browser tests skipped)" if sc["skipped"] else ""), ""]
     if validation:
         vc = Counter(v["result"] for v in validation.values())
         L += [f"**Validated against Dash0:** {vc['data']} queries return data, {vc['empty']} parse but return "
@@ -46,6 +50,21 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None):
             L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")
         for n in m["notes"]:
             L.append(f"- {n}")
+        L.append("")
+
+    if syn_reports:
+        L += ["## Synthetic tests → synthetic checks", "",
+              "| Test | Datadog type | Status | Dash0 schedule | Test run in Dash0 | Notes |", "|---|---|---|---|---|---|"]
+        for e in syn_reports:
+            d = e.get("dash0") or {}
+            sched = f"every {d['interval']} from {', '.join(d['locations'])}" if d else ""
+            v = e.get("validation") or {}
+            run = ""
+            if v.get("result") == "passed":
+                run = f"✔ passed ({v['location']}, HTTP {v['status_code']}, {v['duration_ms']} ms)"
+            elif v:
+                run = "✖ " + "; ".join(v.get("failed") or [str(v.get("error"))])
+            L.append(f"| {e['test']} | {e['type']} | {ICON[e['status']]} | {sched} | {run} | {'<br>'.join(e['notes'])} |")
         L.append("")
 
     L += ["## Dashboards", ""]

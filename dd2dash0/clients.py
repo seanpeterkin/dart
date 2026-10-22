@@ -46,6 +46,16 @@ class Datadog:
                 return out
             page += 1
 
+    def synthetic_tests(self):
+        return self._get("/api/v1/synthetics/tests").get("tests", [])
+
+    def synthetic_test(self, test):
+        kind = "api" if test.get("type") == "api" else "browser"
+        return self._get(f"/api/v1/synthetics/tests/{kind}/{test['public_id']}")
+
+    def synthetic_results(self, public_id):
+        return self._get(f"/api/v1/synthetics/tests/{public_id}/results").get("results", [])
+
     def metric_metadata(self, name):
         try:
             return self._get(f"/api/v1/metrics/{name}")
@@ -58,6 +68,14 @@ class Dash0:
         self.base = (api_url or os.environ["DASH0_API_URL"]).rstrip("/")
         self.h = {"Authorization": f"Bearer {token or os.environ['DASH0_AUTH_TOKEN']}"}
         self.dataset = dataset or os.environ.get("DASH0_DATASET", "default")
+
+    def test_synthetic_check(self, definition):
+        """Run a synthetic check definition once without creating it."""
+        r = requests.post(f"{self.base}/api/synthetic-checks/test", headers=self.h, timeout=120,
+                          json={"dataset": self.dataset, "definition": definition})
+        if not r.ok:
+            return None, f"HTTP {r.status_code}: {r.text[:300]}"
+        return r.json().get("syntheticCheckAttempt", {}), None
 
     def query(self, promql, window_s=3600):
         """Instant query; returns (ok, n_series, error)."""

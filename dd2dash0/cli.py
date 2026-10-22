@@ -1,8 +1,8 @@
 """
-dd2dash0: migrate Datadog dashboards and monitors to Dash0, as Terraform.
+dd2dash0: migrate Datadog dashboards, monitors and HTTP synthetic tests to Dash0, as Terraform.
 
-  dd2dash0 export   --out bundle/                  pull dashboards, monitors, metric metadata from Datadog
-  dd2dash0 convert  --bundle bundle/ --out out/    write Perses dashboards, check rules, Terraform, report
+  dd2dash0 export   --out bundle/                  pull dashboards, monitors, synthetic tests, metric metadata
+  dd2dash0 convert  --bundle bundle/ --out out/    write dashboards, check rules, synthetic checks, Terraform, report
   dd2dash0 migrate  --out out/ --validate          export + convert + validate in one go
   dd2dash0 compare  --out out/                     spot-check monitor values: Datadog vs Dash0, right now
 
@@ -24,13 +24,16 @@ from .dashboards import DashboardConverter, slug
 from .env import load_env
 from .mapping import Mapping
 from .monitors import MonitorConverter
+from .synthetics import SyntheticsConverter
 
 
 # --------------------------------------------------------------------- export
 def cmd_export(args):
     dd = Datadog()
     os.makedirs(os.path.join(args.out, "dashboards"), exist_ok=True)
-    summaries = dd.dashboards()
+    for f in os.listdir(os.path.join(args.out, "dashboards")):
+        os.remove(os.path.join(args.out, "dashboards", f))
+    summaries = [] if args.no_dashboards else dd.dashboards()
     filters = [f.lower() for f in args.dashboard_filter or []]
     ids = [i.strip() for v in args.dashboard_id or [] for i in v.split(",") if i.strip()]
     if filters or ids:
@@ -47,7 +50,7 @@ def cmd_export(args):
             json.dump(d, f, indent=2)
         queries.append(json.dumps(d))
         print(f"  dashboard {s['id']}  {s['title']}")
-    mons = dd.monitors(args.monitor_tags)
+    mons = [] if args.no_monitors else dd.monitors(args.monitor_tags)
     with open(os.path.join(args.out, "monitors.json"), "w") as f:
         json.dump(mons, f, indent=2)
     print(f"  {len(mons)} monitors")
@@ -65,7 +68,30 @@ def cmd_export(args):
     with open(os.path.join(args.out, "metric-types.json"), "w") as f:
         json.dump(types, f, indent=2, sort_keys=True)
     print(f"  metadata for {len(types)}/{len(names)} metrics")
+    export_synthetics(dd, args)
     return args.out
+
+
+def export_synthetics(dd, args):
+    sdir = os.path.join(args.out, "synthetics")
+    os.makedirs(sdir, exist_ok=True)
+    for f in os.listdir(sdir):
+        os.remove(os.path.join(sdir, f))
+    if args.no_synthetics:
+        return
+    tests = dd.synthetic_tests()
+    filters = [f.lower() for f in args.synthetic_filter or []]
+    tags = [t.strip() for t in (args.synthetic_tags or "").split(",") if t.strip()]
+    if filters:
+        tests = [t for t in tests if any(f in t["name"].lower() for f in filters)]
+    if tags:
+        tests = [t for t in tests if set(tags) <= set(t.get("tags") or [])]
+    for t in tests:
+        full = dd.synthetic_test(t) if t.get("type") in ("api", "browser") else t
+        with open(os.path.join(sdir, f"{t['public_id']}.json"), "w") as f:
+            json.dump(full, f, indent=2)
+        print(f"  synthetic {t['public_id']}  {t.get('type')}/{t.get('subtype', '-')}  {t['name']}")
+    print(f"  {len(tests)} synthetic tests")
 
 
 # -------------------------------------------------------------------- convert
@@ -87,7 +113,7 @@ def cmd_convert(args):
     types_path = os.path.join(args.bundle, "metric-types.json")
     types = json.load(open(types_path)) if os.path.exists(types_path) else {}
     out = args.out
-    for sub in ("dashboards", "check-rules"):
+    for sub in ("dashboards", "check-rules", "synthetic-checks"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
         for f in os.listdir(os.path.join(out, sub)):
             if f.endswith(".yaml"):
@@ -110,6 +136,10 @@ def cmd_convert(args):
     mons = json.load(open(os.path.join(args.bundle, "monitors.json"))) if os.path.exists(
         os.path.join(args.bundle, "monitors.json")) else []
     for mon in mons:
+        if mon.get("type") == "synthetics alert":
+            # Datadog creates one of these per synthetic test; the test itself is migrated below
+            print(f"  monitor    {mon['name']}  ->  migrated with its synthetic test")
+            continue
         doc, entry = mconv.convert(mon)
         ch_keys = []
         for c in entry["channels"]:
@@ -124,14 +154,38 @@ def cmd_convert(args):
         mon_reports.append(entry)
         print(f"  monitor    {mon['name']}  ->  {entry['status']}")
 
+    sconv = SyntheticsConverter()
+    syn_reports, tf_syn, syn_docs = [], [], {}
+    sdir = os.path.join(args.bundle, "synthetics")
+    for fn in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+        test = json.load(open(os.path.join(sdir, fn)))
+        doc, entry = sconv.convert(test)
+        ch_keys = []
+        for c in entry["channels"]:
+            k = terraform.hcl_key(c["handle"].lstrip("@"))
+            channels[k] = c
+            ch_keys.append(k)
+        if doc:
+            name = f"{slug(test['name'])}.yaml"
+            _yaml(os.path.join(out, "synthetic-checks", name), doc)
+            tf_syn.append((slug(test["name"]), name, ch_keys))
+            entry["file"] = name
+            syn_docs[name] = doc
+        syn_reports.append(entry)
+        print(f"  synthetic  {test['name']}  ->  {entry['status']}")
+
     validation = {}
     if args.validate:
         validation = validate(dash_reports, mon_reports)
+        validate_synthetics(syn_reports, syn_docs)
 
-    tfdir = terraform.write(out, tf_dash, tf_rules, channels, args.dataset or os.environ.get("DASH0_DATASET"))
-    wc, mc = report.write(out, dash_reports, mon_reports, channels, validation)
+    tfdir = terraform.write(out, tf_dash, tf_rules, channels, args.dataset or os.environ.get("DASH0_DATASET"), tf_syn)
+    wc, mc = report.write(out, dash_reports, mon_reports, channels, validation, syn_reports)
     print(f"\nWidgets:  {wc['translated']} translated, {wc['approximated']} approximated, {wc['manual']} need review")
     print(f"Monitors: {mc['translated']} translated, {mc['approximated']} approximated, {mc['manual']} need review")
+    sc = {k: sum(1 for e in syn_reports if e["status"] == k) for k in ("translated", "approximated", "manual", "skipped")}
+    print(f"Synthetics: {sc['translated']} translated, {sc['approximated']} approximated, {sc['manual']} need review, "
+          f"{sc['skipped']} skipped")
     print(f"Report:   {os.path.join(out, 'migration-report.md')}")
     print(f"Terraform: cd {tfdir} && terraform init && terraform plan")
 
@@ -162,6 +216,33 @@ def validate(dash_reports, mon_reports):
     return results
 
 
+def validate_synthetics(syn_reports, docs):
+    """Run each converted check once through Dash0's test endpoint, without creating it."""
+    if not docs:
+        return
+    d0 = Dash0()
+    print("Test-running converted synthetic checks in Dash0 ...")
+    for e in syn_reports:
+        doc = docs.get(e.get("file"))
+        if not doc:
+            continue
+        att, err = d0.test_synthetic_check(doc)
+        if err:
+            e["validation"] = {"result": "error", "error": err}
+        else:
+            failed = [f.get("explanation", "") for f in att.get("failedCriticalAssertions") or []]
+            e["validation"] = {
+                "result": "passed" if not failed and not att.get("errorType") else "failed",
+                "location": att.get("location"), "status_code": att.get("statusCode"),
+                "duration_ms": round((att.get("duration") or 0) / 1e6),
+                "passed": len(att.get("passedCriticalAssertions") or []), "failed": failed,
+                "error": att.get("errorMessage") or att.get("errorType")}
+        v = e["validation"]
+        print(f"  {'✔' if v['result'] == 'passed' else '✖'} {e['test']}: {v['result']}"
+              + (f" ({v['location']}, HTTP {v['status_code']}, {v['duration_ms']} ms)" if v.get("location") else "")
+              + ("".join(f"\n      {x}" for x in v.get("failed") or []) if v["result"] != "passed" else ""))
+
+
 def cmd_migrate(args):
     args.bundle = os.path.join(args.out, "datadog-export")
     print("Exporting from Datadog")
@@ -173,8 +254,9 @@ def cmd_migrate(args):
 
 
 def cmd_compare(args):
-    from .compare import compare
+    from .compare import compare, compare_synthetics
     compare(os.path.join(args.out, "migration-report.json"))
+    compare_synthetics(os.path.join(args.out, "migration-report.json"))
 
 
 def main(argv=None):
@@ -189,11 +271,18 @@ def main(argv=None):
                         help="only these dashboard ids (e.g. abc-123-xyz); repeat or comma-separate. "
                              "Combined with --dashboard-filter, a dashboard matching either is exported")
         sp.add_argument("--monitor-tags", help="only monitors with these tags, e.g. team:payments (a monitor must carry all of them)")
+        sp.add_argument("--synthetic-filter", action="append", metavar="TEXT",
+                        help="only synthetic tests whose name contains TEXT; repeat for several")
+        sp.add_argument("--synthetic-tags", help="only synthetic tests with all of these tags, e.g. team:web,env:prod")
+        sp.add_argument("--no-dashboards", action="store_true", help="skip dashboards")
+        sp.add_argument("--no-monitors", action="store_true", help="skip monitors")
+        sp.add_argument("--no-synthetics", action="store_true", help="skip synthetic tests")
 
     def common_convert(sp):
         sp.add_argument("--mapping", help="YAML overriding tag / host-metric / APM mappings")
         sp.add_argument("--dataset", help="Dash0 dataset for the Terraform default (else $DASH0_DATASET)")
-        sp.add_argument("--validate", action="store_true", help="run every translated query against Dash0")
+        sp.add_argument("--validate", action="store_true",
+                        help="run every translated query against Dash0 and test-run each synthetic check once")
 
     e = sub.add_parser("export", help="export dashboards + monitors from Datadog")
     e.add_argument("--out", default="datadog-export")
@@ -207,7 +296,7 @@ def main(argv=None):
     common_export(m)
     common_convert(m)
 
-    cp = sub.add_parser("compare", help="evaluate each monitor in Datadog and its check rule in Dash0, side by side")
+    cp = sub.add_parser("compare", help="evaluate each monitor and synthetic test in Datadog and Dash0, side by side")
     cp.add_argument("--out", default="dash0")
 
     args = p.parse_args(argv)
