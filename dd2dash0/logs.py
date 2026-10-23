@@ -7,9 +7,11 @@ Two targets:
 """
 import re
 
+from .ddquery import _q, _wild
 from .mapping import to_label
 
-_TOKEN = re.compile(r'\s*(-?(?:NOT\s+)?(?:@?[\w.\-]+:(?:"[^"]*"|\([^)]*\)|\S+))|"[^"]*"|\(|\)|OR\b|AND\b|NOT\b|\S+)')
+# A negated quoted phrase (-"a b" or NOT "a b") must stay one token, or its words become separate matchers.
+_TOKEN = re.compile(r'\s*(-?(?:NOT\s+)?(?:@?[\w.\-]+:(?:"[^"]*"|\([^)]*\)|\S+))|-?(?:NOT\s+)?"[^"]*"|\(|\)|OR\b|AND\b|NOT\b|\S+)')
 
 
 def tokenize(q):
@@ -71,21 +73,20 @@ def parse_search(q, mapping, ctx_notes):
     return terms
 
 
-def _re(v):
-    return re.escape(v).replace(r"\*", ".*")
-
-
 def promql_matchers(terms):
+    """Terms -> PromQL label matchers. Values go through the same RE2 escaping and PromQL string
+    quoting as metric queries: Python's re.escape emits escapes such as `\\ ` and `\\.` that PromQL
+    strings reject."""
     out = []
     for key, op, vals in terms:
         lab = to_label(key)
         if key == "otel.log.body":
-            rx = "(?i).*" + _re(vals[0]) + ".*"
-            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}"{rx}"')
-        elif len(vals) == 1 and "*" not in vals[0]:
-            out.append(f'{lab}{"!=" if op == "is_not" else "="}"{vals[0]}"')
+            rx = "(?i).*" + _wild(vals[0]) + ".*"
+            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{_q(rx)}')
+        elif len(vals) == 1 and "*" not in vals[0] and "?" not in vals[0]:
+            out.append(f'{lab}{"!=" if op == "is_not" else "="}{_q(vals[0])}')
         else:
-            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}"{"|".join(_re(v) for v in vals)}"')
+            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{_q("|".join(_wild(v) for v in vals))}')
     return out
 
 
@@ -99,6 +100,28 @@ def logs_selector(q, mapping, notes, extra=None):
     return "{" + ", ".join(parts) + "}"
 
 
+_WILDCARD_OPS = {  # (is, is_not) operator for a single wildcard pattern shape
+    "prefix": ("starts_with", "does_not_start_with"),
+    "suffix": ("ends_with", "does_not_end_with"),
+    "infix": ("contains", "does_not_contain"),
+    "regex": ("matches", "does_not_match"),
+}
+
+
+def _wildcard_filter(key, op, vals):
+    """Datadog wildcard values (`5*`, `*.svc`, `*err*`, `a*b`) -> the matching LogTable operator."""
+    neg = op == "is_not"
+    if len(vals) == 1:
+        v = vals[0]
+        core = v.strip("*")
+        if "*" not in core and "?" not in core and core:
+            shape = ("infix" if v.startswith("*") and v.endswith("*") else
+                     "prefix" if v.endswith("*") else "suffix")
+            return {"key": key, "operator": _WILDCARD_OPS[shape][neg], "value": core}
+    rx = "^(?:" + "|".join(re.escape(v).replace(r"\*", ".*").replace(r"\?", ".") for v in vals) + ")$"
+    return {"key": key, "operator": _WILDCARD_OPS["regex"][neg], "value": rx}
+
+
 def logtable_filters(q, mapping, notes):
     filters = []
     if _TV.search(q or ""):
@@ -107,7 +130,9 @@ def logtable_filters(q, mapping, notes):
         if key == "otel.log.body":
             notes.append(f'full-text search "{vals[0]}" kept as a body `contains` filter')
             filters.append({"key": key, "operator": "contains" if op == "is" else "does_not_contain", "value": vals[0]})
-        elif len(vals) == 1 and "*" not in vals[0]:
+        elif any("*" in v or "?" in v for v in vals):
+            filters.append(_wildcard_filter(key, op, vals))
+        elif len(vals) == 1:
             filters.append({"key": key, "operator": op, "value": vals[0]})
         else:
             filters.append({"key": key, "operator": "is_one_of" if op == "is" else "is_not_one_of", "values": vals})
