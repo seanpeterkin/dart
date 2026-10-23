@@ -95,6 +95,13 @@ def export_synthetics(dd, args):
 
 
 # -------------------------------------------------------------------- convert
+def _load_json(path, default=None):
+    if default is not None and not os.path.exists(path):
+        return default
+    with open(path) as f:
+        return json.load(f)
+
+
 def _yaml(path, doc):
     with open(path, "w") as f:
         yaml.safe_dump(doc, f, sort_keys=False, allow_unicode=True, width=1000)
@@ -130,7 +137,7 @@ def _for_validation(expr):
 def cmd_convert(args):
     mapping = Mapping(args.mapping)
     types_path = os.path.join(args.bundle, "metric-types.json")
-    types = json.load(open(types_path)) if os.path.exists(types_path) else {}
+    types = _load_json(types_path, {})
     out = args.out
     for sub in ("dashboards", "check-rules", "synthetic-checks"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
@@ -143,7 +150,7 @@ def cmd_convert(args):
     ddir = os.path.join(args.bundle, "dashboards")
     used = set()
     for fn in sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []:
-        dd = json.load(open(os.path.join(ddir, fn)))
+        dd = _load_json(os.path.join(ddir, fn))
         doc, widgets = dconv.convert(dd)
         key = _unique(slug(dd["title"]), used, dd.get("id"))
         rep = {"title": dd["title"], "id": dd.get("id"), "file": f"{key}.yaml", "widgets": widgets}
@@ -156,8 +163,7 @@ def cmd_convert(args):
 
     mconv = MonitorConverter(mapping, types, args.dataset)
     mon_reports, tf_rules, channels, used_rules = [], [], {}, set()
-    mons = json.load(open(os.path.join(args.bundle, "monitors.json"))) if os.path.exists(
-        os.path.join(args.bundle, "monitors.json")) else []
+    mons = _load_json(os.path.join(args.bundle, "monitors.json"), [])
     for mon in mons:
         if mon.get("type") == "synthetics alert":
             # Datadog creates one of these per synthetic test; the test itself is migrated below
@@ -183,7 +189,7 @@ def cmd_convert(args):
     syn_reports, tf_syn, syn_docs, used_syn = [], [], {}, set()
     sdir = os.path.join(args.bundle, "synthetics")
     for fn in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
-        test = json.load(open(os.path.join(sdir, fn)))
+        test = _load_json(os.path.join(sdir, fn))
         doc, entry = sconv.convert(test)
         ch_keys = []
         for c in entry["channels"]:
