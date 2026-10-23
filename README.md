@@ -9,7 +9,7 @@ DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 das
 ## Quick start
 
 ```bash
-git clone https://github.com/seanpeterkin/migration-tool.git && cd migration-tool
+git clone https://github.com/seanpeterkin/dart.git && cd dart
 pip3 install -r requirements.txt
 cp .env.example .env        # fill in Datadog and Dash0 credentials
 ./dart.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
