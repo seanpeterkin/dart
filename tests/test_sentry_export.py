@@ -3,6 +3,7 @@
 seanpeterkin/dart#14, phase A. A FakeClient stands in for dart.sources.sentry.client.Sentry.
 """
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -10,6 +11,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
+
+import requests
 
 from dart.sources.sentry import SOURCE
 
@@ -31,10 +34,24 @@ def volatile(stamp):
             "createdBy": dict(PERSON), "owner": {"type": "user", "id": "5", "name": "Ann", "email": "ann@example.com"}}
 
 
+TEAM_OWNER = {"type": "team", "id": "40", "name": "Backend"}
+CHECK_IN = ("ok", "missed_checkin")   # per-run state of a cron environment
+
+
+def cron(stamp):
+    return {"id": "15", "name": "nightly", "type": "monitor_check_in_failure", "owner": dict(TEAM_OWNER),
+            "dataSources": [{"id": "2", "type": "cron_monitor", "queryObj": {
+                "status": "active", "config": {"schedule_type": "crontab", "schedule": "0 2 * * *"},
+                "environments": [{"name": "prod", "status": CHECK_IN[stamp - 1], "isMuted": False,
+                                  "lastCheckIn": f"2026-05-0{stamp}T02:00:00Z"}]}}]}
+
+
 class FakeClient:
-    def __init__(self, stamp=1, **over):
+    """Canned Sentry; `fail` names a method that raises an HTTP 500 instead of answering."""
+
+    def __init__(self, stamp=1, fail=None, **over):
         v = volatile(stamp)
-        self.stamp = stamp
+        self.stamp, self.fail = stamp, fail
         self.data = {
             "dashboards": [{"id": "12", "title": "Checkout"}, {"id": "7", "title": "Backend overview"}],
             "detectors": [
@@ -42,9 +59,10 @@ class FakeClient:
                      latestGroup={"id": f"g{stamp}", "lastSeen": "2026-03-01T00:00:00Z"},
                      dataSources=[{"id": "1", "queryObj": {"snubaQuery": {"query": "", "dateCreated": "x"},
                                                            "lastCheckIn": f"t{stamp}"}}]),
-                {"id": "9", "name": "a", "type": "error"}],
-            "workflows": [dict(v, id="3", name="w3", lastTriggered=f"2026-04-0{stamp}T00:00:00Z"),
-                          {"id": "20", "name": "w20"}],
+                {"id": "9", "name": "a", "type": "error"}, cron(stamp)],
+            "workflows": [dict(v, id="3", name="w3", lastTriggered=f"2026-04-0{stamp}T00:00:00Z",
+                               triggers={"actions": [{"type": "slack", "status": "active"}]}),
+                          {"id": "20", "name": "w20", "owner": dict(TEAM_OWNER)}],
             "projects": [{"id": "11", "slug": "web", "name": "Web", "platform": "javascript"},
                          {"id": "2", "slug": "backend", "name": "Backend", "platform": "python"}],
             "members": MEMBERS,
@@ -54,30 +72,36 @@ class FakeClient:
         self.data.update(over)
         self.project_args = []
 
+    def _answer(self, name, value):
+        if self.fail == name:
+            raise requests.HTTPError(f"Sentry 500 on {name}")
+        return value
+
     def dashboards(self):
-        return self.data["dashboards"]
+        return self._answer("dashboards", self.data["dashboards"])
 
     def dashboard(self, did):
-        return dict(volatile(self.stamp), id=did, title=f"dashboard {did}", lastVisited=f"v{self.stamp}",
-                    isFavorited=self.stamp == 1, widgets=[{"title": "w", "displayType": "line",
-                                                           "dateCreated": f"w{self.stamp}"}])
+        return self._answer("dashboard", dict(
+            volatile(self.stamp), id=did, title=f"dashboard {did}", lastVisited=f"v{self.stamp}",
+            isFavorited=self.stamp == 1,
+            widgets=[{"title": "w", "displayType": "line", "dateCreated": f"w{self.stamp}"}]))
 
     def detectors(self, project_ids=None):
         self.project_args.append(("detectors", project_ids))
-        return self.data["detectors"]
+        return self._answer("detectors", self.data["detectors"])
 
     def workflows(self, project_ids=None):
         self.project_args.append(("workflows", project_ids))
-        return self.data["workflows"]
+        return self._answer("workflows", self.data["workflows"])
 
     def projects(self):
-        return self.data["projects"]
+        return self._answer("projects", self.data["projects"])
 
     def members(self):
-        return self.data["members"]
+        return self._answer("members", self.data["members"])
 
     def teams(self):
-        return self.data["teams"]
+        return self._answer("teams", self.data["teams"])
 
 
 def parse(*argv):
@@ -123,7 +147,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(files(self.out), {"dashboards/7.json", "dashboards/12.json", "detectors.json",
                                            "workflows.json", "projects.json", "members.json", "teams.json",
                                            "export.json"})
-        self.assertEqual([d["id"] for d in self.load("detectors.json")], ["9", "10"])
+        self.assertEqual([d["id"] for d in self.load("detectors.json")], ["9", "10", "15"])
         self.assertEqual([d["id"] for d in self.load("workflows.json")], ["3", "20"])
         self.assertEqual([d["id"] for d in self.load("teams.json")], ["8", "40"])
 
@@ -186,6 +210,7 @@ class ExportTest(unittest.TestCase):
         self.export(FakeClient())
         self.export(FakeClient(dashboards=[{"id": "12", "title": "Checkout"}]))
         self.assertEqual(sorted(os.listdir(os.path.join(self.out, "dashboards"))), ["12.json"])
+        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])   # old bundle set aside, then removed
 
     def test_dashboard_id_filter_warns_missing(self):
         err = self.export(FakeClient(), "--dashboard-id", "7,99", "--dashboard-id", "100")
@@ -212,28 +237,77 @@ class ExportTest(unittest.TestCase):
     def test_unsafe_dashboard_id_refused_and_nothing_written(self):
         with self.assertRaises(ValueError):
             self.export(FakeClient(dashboards=[{"id": "7", "title": "ok"}, {"id": "../evil", "title": "x"}]))
-        self.assertEqual(files(self.tmp.name), set())   # neither bundle/evil.json nor bundle/dashboards/7.json
+        self.assertEqual(os.listdir(self.tmp.name), [])   # no bundle, no evil.json, no leftover temp dir
 
-    def test_failed_export_leaves_previous_bundle_untouched(self):
+    def assert_failed_export_changes_nothing(self, exc, fake, *argv, around=None):
         self.export(FakeClient())
         before = snapshot(self.out)
-        with self.assertRaises(ValueError):
-            self.export(FakeClient(stamp=2, dashboards=[{"id": "../evil", "title": "x"}], members=None),
-                        "--no-detectors")
+        with self.assertRaises(exc), (around or contextlib.nullcontext()):
+            self.export(fake, *argv)
         self.assertEqual(snapshot(self.out), before)
+        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])   # no leftover temp or set-aside directory
+
+    def test_failed_export_leaves_previous_bundle_untouched(self):
+        # changed data (stamp 2, no members) so that any write before the failure shows up in the snapshot
+        changed = {"stamp": 2, "members": [], "dashboards": [{"id": "12", "title": "Checkout"}]}
+        for method in ("projects", "dashboards", "dashboard", "detectors", "workflows", "members", "teams"):
+            with self.subTest(fails=method):
+                self.assert_failed_export_changes_nothing(requests.HTTPError, FakeClient(fail=method, **changed))
+        with self.subTest(fails="dashboard id"):
+            self.assert_failed_export_changes_nothing(
+                ValueError, FakeClient(stamp=2, dashboards=[{"id": "../evil", "title": "x"}]), "--no-detectors")
+
+    def test_oserror_mid_write_leaves_previous_bundle_untouched(self):
+        from dart import sources
+        real, calls = sources.sentry._write_json, []
+
+        def flaky(path, data):
+            calls.append(path)
+            if len(calls) == 4:
+                raise OSError(28, "No space left on device")
+            real(path, data)
+
+        self.assert_failed_export_changes_nothing(OSError, FakeClient(stamp=2, members=[]),
+                                                  around=mock.patch("dart.sources.sentry._write_json", flaky))
+        self.assertEqual(len(calls), 4)
+
+    def test_refuses_to_replace_a_directory_that_is_not_a_bundle(self):
+        os.makedirs(self.out)
+        with open(os.path.join(self.out, "notes.txt"), "w") as f:
+            f.write("mine")
+        with self.assertRaisesRegex(ValueError, "notes.txt"):
+            self.export(FakeClient())
+        self.assertEqual(files(self.out), {"notes.txt"})
 
     def test_volatile_fields_and_people_stripped(self):
         self.export(FakeClient())
         for name in ("detectors.json", "workflows.json", "dashboards/7.json"):
             with open(os.path.join(self.out, name)) as f:
                 raw = f.read()
-            for key in ("dateCreated", "dateUpdated", "createdBy", "owner", "latestGroup", "lastSeen",
+            for key in ("dateCreated", "dateUpdated", "createdBy", "latestGroup", "lastSeen",
                         "openIssues", "lastTriggered", "lastVisited", "isFavorited", "lastCheckIn",
                         "ann@example.com", '"Ann"'):
                 self.assertNotIn(key, raw, f"{name}: {key}")
         det = self.load("detectors.json")[1]
         self.assertEqual(det["dataSources"], [{"id": "1", "queryObj": {"snubaQuery": {"query": ""}}}])
         self.assertEqual(self.load("dashboards/7.json")["widgets"], [{"displayType": "line", "title": "w"}])
+
+    def test_user_owner_loses_identity_team_owner_kept(self):
+        self.export(FakeClient())
+        detectors, workflows = self.load("detectors.json"), self.load("workflows.json")
+        self.assertEqual(detectors[1]["owner"], {"type": "user", "id": "5"})
+        self.assertEqual(workflows[0]["owner"], {"type": "user", "id": "5"})
+        self.assertEqual(self.load("dashboards/7.json")["owner"], {"type": "user", "id": "5"})
+        self.assertEqual(detectors[2]["owner"], TEAM_OWNER)
+        self.assertEqual(workflows[1]["owner"], TEAM_OWNER)
+
+    def test_cron_environment_status_stripped_config_status_kept(self):
+        self.export(FakeClient())
+        query = self.load("detectors.json")[2]["dataSources"][0]["queryObj"]
+        self.assertEqual(query["environments"], [{"isMuted": False, "name": "prod"}])
+        self.assertEqual(query["status"], "active")   # monitor enabled/disabled: configuration
+        self.assertEqual(self.load("workflows.json")[0]["triggers"],
+                         {"actions": [{"status": "active", "type": "slack"}]})
 
     def test_unchanged_config_exports_byte_identical(self):
         self.export(FakeClient(stamp=1))
@@ -257,18 +331,18 @@ class ExportTest(unittest.TestCase):
         fake = FakeClient()
         with self.assertRaisesRegex(ValueError, "nope"):
             self.export(fake, "--project", "backend", "--project", "nope")
-        self.assertEqual((fake.project_args, files(self.tmp.name)), ([], set()))
+        self.assertEqual((fake.project_args, os.listdir(self.tmp.name)), ([], []))
 
     def test_export_json_records_filters(self):
         self.export(FakeClient())
-        self.assertEqual(self.load("export.json"), {"filters": {}})
+        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {}})
         self.export(FakeClient(), "--project", "web", "--project", "backend", "--dashboard-id", "12,7",
                     "--dashboard-filter", "Check", "--no-detectors")
-        self.assertEqual(self.load("export.json"), {"filters": {
+        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {
             "dashboard_filter": ["Check"], "dashboard_id": ["7", "12"], "no_detectors": True,
-            "project": ["backend", "web"]}})
+            "project": {"slugs": ["backend", "web"], "ids": ["2", "11"]}}})
         self.export(FakeClient(), "--no-dashboards")
-        self.assertEqual(self.load("export.json"), {"filters": {"no_dashboards": True}})
+        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {"no_dashboards": True}})
 
     def test_convert_not_yet_available(self):
         with self.assertRaises(NotImplementedError):

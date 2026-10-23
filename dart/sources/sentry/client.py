@@ -16,7 +16,7 @@ DEFAULT_BASE = "https://sentry.io"
 PER_PAGE = 100
 BACKOFF = (1, 2, 4, 8)            # seconds between the 5 attempts
 RETRY_STATUS = (502, 503, 504)
-MAX_RATE_LIMIT_SLEEP = 300        # a longer X-Sentry-Rate-Limit-Reset wait raises instead of hanging the export
+MAX_RATE_LIMIT_SLEEP = 300        # a longer X-Sentry-Rate-Limit-Reset wait is distrusted: back off instead
 MAX_PAGES = 1000                  # 100k items per list; more means a server-side loop
 
 _LINK = re.compile(r'<[^>]*>((?:\s*;\s*\w+\s*=\s*"[^"]*")*)')
@@ -92,22 +92,23 @@ class Sentry:
                 raise requests.HTTPError(self._explain(r.status_code, url, scope), response=r)
             if attempt == len(BACKOFF):
                 break
-            delay = self._delay(r, attempt, url)
+            delay = self._delay(r, attempt)
             what = "rate limited" if r.status_code == 429 else f"Sentry {r.status_code}"
             print(f"  {what}, sleeping {delay}s", file=sys.stderr)
             self.sleep(delay)
         raise requests.HTTPError(f"Sentry {r.status_code} on {url} after {attempt + 1} attempts", response=r)
 
-    def _delay(self, r, attempt, url):
-        """Seconds until X-Sentry-Rate-Limit-Reset (429 only), else exponential backoff."""
+    def _delay(self, r, attempt):
+        """Seconds until X-Sentry-Rate-Limit-Reset (429 only, at most the cap), else exponential backoff."""
         reset = r.headers.get("X-Sentry-Rate-Limit-Reset") if r.status_code == 429 else None
         try:
             delay = max(1, int(int(reset) - self.clock()) + 1)
         except (TypeError, ValueError):
             return BACKOFF[attempt]
         if delay > MAX_RATE_LIMIT_SLEEP:
-            raise SentryError(f"rate limited on {url} for {delay}s (more than {MAX_RATE_LIMIT_SLEEP}s); "
-                              "try again later")
+            print(f"  warning: X-Sentry-Rate-Limit-Reset is {delay}s away (over {MAX_RATE_LIMIT_SLEEP}s), "
+                  "not trusted; backing off instead", file=sys.stderr)
+            return BACKOFF[attempt]
         return delay
 
     @staticmethod

@@ -4,24 +4,34 @@ Credentials: SENTRY_AUTH_TOKEN, SENTRY_ORG, optional SENTRY_BASE_URL. Token scop
 alerts:read, project:read; optional member:read and team:read (to resolve email recipients).
 
 Bundle: dashboards/<id>.json, detectors.json, workflows.json, projects.json, members.json, teams.json,
-export.json (the filters that limited the export). A file or directory that is absent was not exported
-(flag or missing scope); `[]` means none exist. Volatile and personal fields (VOLATILE) are stripped.
+export.json. A file or directory that is absent was not exported (flag or missing scope); `[]` means
+none exist. export.json ({"version": 1, "filters": {...}}) records what limited the export; `{}` filters
+means a full export. A bundle WITHOUT export.json is incomplete or of unknown origin, never "full".
+Run-time state and personal data are stripped (see _strip), so an unchanged configuration exports
+byte-identical. The bundle is written to a sibling temp directory and swapped in only when complete.
 """
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 
 from ...core.model import SourceInfo
 from ..base import Source
 
+EXPORT_VERSION = 1
+BUNDLE_ENTRIES = frozenset({"dashboards", "detectors.json", "workflows.json", "projects.json", "members.json",
+                            "teams.json", "export.json"})
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 # Run-time state and people, not configuration: stripped at any depth from dashboards, detectors, workflows.
 VOLATILE = frozenset({
     "activeIncident", "createdBy", "dateAdded", "dateCreated", "dateUpdated", "isFavorited", "lastCheckIn",
     "lastSeen", "lastTriggered", "lastVisited", "latestGroup", "nextCheckIn", "nextCheckInLatest", "openIssues",
-    "owner",
 })
+# Run-time state of each cron environment (ok / error / missed_checkin), only inside `environments[]`.
+ENVIRONMENT_STATE = frozenset({"status"})
+USER_OWNER_KEEP = ("type", "id")   # a user owner keeps who-it-is by id only; team owners are kept whole
 
 
 def _id_key(value):
@@ -34,30 +44,26 @@ def _sorted(items, key="id"):
     return sorted(items, key=lambda x: _id_key(x[key]))
 
 
-def _strip(obj):
-    """Drop VOLATILE keys at any depth: an unchanged config exports byte-identical and without user PII."""
-    if isinstance(obj, dict):
-        return {k: _strip(v) for k, v in obj.items() if k not in VOLATILE}
+def _strip(obj, within=None):
+    """Drop run-time state and personal data; `within` is the key holding obj (lists pass theirs on)."""
     if isinstance(obj, list):
-        return [_strip(v) for v in obj]
-    return obj
+        return [_strip(v, within) for v in obj]
+    if not isinstance(obj, dict):
+        return obj
+    out = {}
+    for k, v in obj.items():
+        if k in VOLATILE or (within == "environments" and k in ENVIRONMENT_STATE):
+            continue
+        if k == "owner" and isinstance(v, dict) and v.get("type") == "user":
+            v = {f: v[f] for f in USER_OWNER_KEEP if f in v}
+        out[k] = _strip(v, k)
+    return out
 
 
 def _write_json(path, data):
     with open(path, "w") as f:
         json.dump(data, f, indent=2, sort_keys=True)
         f.write("\n")
-
-
-def _remove(path):
-    if os.path.exists(path):
-        os.remove(path)
-
-
-def _reset_dir(path):
-    os.makedirs(path, exist_ok=True)
-    for f in os.listdir(path):
-        os.remove(os.path.join(path, f))
 
 
 def _member(m):
@@ -82,13 +88,42 @@ def _project_ids(slugs, projects):
     return sorted({by_slug[s] for s in slugs}, key=_id_key)
 
 
-def _filters(args):
+def _filters(args, project_ids):
     """What limited this export ({} = everything the token can read), so convert can tell partial from full."""
     f = {"dashboard_filter": sorted(args.dashboard_filter or []),
          "dashboard_id": sorted(set(_dashboard_ids(args)), key=_id_key),
-         "project": sorted(set(args.project or [])),
+         "project": {"slugs": sorted(set(args.project)), "ids": project_ids} if args.project else None,
          "no_dashboards": args.no_dashboards, "no_detectors": args.no_detectors}
     return {k: v for k, v in f.items() if v}
+
+
+def _check_replaceable(out):
+    """The bundle directory is replaced whole, so refuse one holding anything a bundle does not."""
+    if not os.path.exists(out):
+        return
+    foreign = sorted(set(os.listdir(out)) - BUNDLE_ENTRIES)
+    ddir = os.path.join(out, "dashboards")
+    if os.path.isdir(ddir):
+        foreign += [f"dashboards/{f}" for f in sorted(os.listdir(ddir)) if not f.endswith(".json")]
+    if foreign:
+        raise ValueError(f"refusing to replace {out}: {', '.join(foreign)} is not part of a Sentry export bundle")
+
+
+def _swap_in(stage, out):
+    """Replace `out` with the finished `stage`; the old bundle is removed only after the new one is in place."""
+    aside = None
+    if os.path.exists(out):
+        aside = tempfile.mkdtemp(prefix=f".{os.path.basename(out)}.old-", dir=os.path.dirname(out))
+        os.replace(out, os.path.join(aside, "bundle"))
+    try:
+        os.replace(stage, out)
+    except BaseException:
+        if aside:
+            os.replace(os.path.join(aside, "bundle"), out)
+            os.rmdir(aside)
+        raise
+    if aside:
+        shutil.rmtree(aside)
 
 
 class SentrySource(Source):
@@ -107,58 +142,51 @@ class SentrySource(Source):
 
     # ------------------------------------------------------------------ export
     def export(self, args, out):
-        """Fetch and check everything, then write: a failed export leaves the previous bundle as it was."""
+        """Write the bundle into a sibling temp directory and swap it in: a failed export changes nothing."""
         from . import client
+        out = os.path.abspath(out)
+        _check_replaceable(out)
         sentry = client.Sentry()
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        stage = tempfile.mkdtemp(prefix=f".{os.path.basename(out)}.tmp-", dir=os.path.dirname(out))
+        try:
+            self._write_bundle(sentry, args, stage)
+            _swap_in(stage, out)
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+
+    def _write_bundle(self, sentry, args, stage):
         projects = _sorted({"id": str(p["id"]), "slug": p["slug"]} for p in sentry.projects())
         project_ids = _project_ids(args.project, projects)
-        dashboards = self._dashboards(sentry, args)
-        flows = {} if args.no_detectors else {
-            name: _sorted(_strip(getattr(sentry, name)(project_ids=project_ids)))
-            for name in ("detectors", "workflows")}
-        members, teams = sentry.members(), sentry.teams()
-        denied = [s for s, v in (("member:read", members), ("team:read", teams)) if v is None]
-
-        os.makedirs(out, exist_ok=True)
-        ddir = os.path.join(out, "dashboards")
-        if args.no_dashboards:
-            if os.path.isdir(ddir):   # absent = not exported; an empty directory would read as "none exist"
-                _reset_dir(ddir)
-                os.rmdir(ddir)
-        else:
-            _reset_dir(ddir)
-            for did, title, doc in dashboards:
-                _write_json(os.path.join(ddir, f"{did}.json"), doc)
-                print(f"  dashboard {did}  {title}")
-
-        for name in ("detectors", "workflows"):
-            path = os.path.join(out, f"{name}.json")
-            if name not in flows:
-                _remove(path)
-                continue
-            _write_json(path, flows[name])
-            print(f"  {len(flows[name])} {name}")
-
-        _write_json(os.path.join(out, "projects.json"), projects)
+        _write_json(os.path.join(stage, "projects.json"), projects)
         print(f"  {len(projects)} projects")
 
+        if not args.no_dashboards:   # absent = not exported; an empty directory means "none exist"
+            self._write_dashboards(sentry, args, os.path.join(stage, "dashboards"))
+
+        if not args.no_detectors:
+            for name in ("detectors", "workflows"):
+                items = _sorted(_strip(getattr(sentry, name)(project_ids=project_ids)))
+                _write_json(os.path.join(stage, f"{name}.json"), items)
+                print(f"  {len(items)} {name}")
+
+        members, teams = sentry.members(), sentry.teams()
+        denied = [s for s, v in (("member:read", members), ("team:read", teams)) if v is None]
         if denied:
-            _remove(os.path.join(out, "members.json"))
-            _remove(os.path.join(out, "teams.json"))
             print(f"  warning: the token lacks {' and '.join(denied)}; members.json and teams.json not written, "
                   "so email recipients will be unresolved", file=sys.stderr)
         else:
             members = _sorted((_member(m) for m in members if m.get("user")), "user_id")
-            _write_json(os.path.join(out, "members.json"), members)
-            _write_json(os.path.join(out, "teams.json"),
+            _write_json(os.path.join(stage, "members.json"), members)
+            _write_json(os.path.join(stage, "teams.json"),
                         _sorted({"id": str(t["id"]), "slug": t["slug"], "name": t.get("name")} for t in teams))
             print(f"  {len(members)} members, {len(teams)} teams")
-        _write_json(os.path.join(out, "export.json"), {"filters": _filters(args)})
+        _write_json(os.path.join(stage, "export.json"),
+                    {"version": EXPORT_VERSION, "filters": _filters(args, project_ids)})
 
-    def _dashboards(self, sentry, args):
-        """[(id, title, stripped dashboard)] for the selected dashboards; all ids are checked before any fetch."""
-        if args.no_dashboards:
-            return []
+    def _write_dashboards(self, sentry, args, ddir):
+        os.makedirs(ddir)
         summaries = sentry.dashboards()
         filters = [f.lower() for f in args.dashboard_filter or []]
         ids = _dashboard_ids(args)
@@ -171,7 +199,10 @@ class SentrySource(Source):
         bad = sorted(str(d["id"]) for d in summaries if not _SAFE_ID.match(str(d["id"])))
         if bad:
             raise ValueError(f"unexpected Sentry dashboard id(s) {bad}; nothing was written")
-        return [(str(d["id"]), d.get("title"), _strip(sentry.dashboard(str(d["id"])))) for d in summaries]
+        for d in summaries:
+            did = str(d["id"])
+            _write_json(os.path.join(ddir, f"{did}.json"), _strip(sentry.dashboard(did)))
+            print(f"  dashboard {did}  {d.get('title')}")
 
     # ----------------------------------------------------------------- convert
     def convert(self, args, bundle):

@@ -205,12 +205,22 @@ class RetryTest(unittest.TestCase):
             client(s, base_url="https://de.sentry.io").detectors()
         self.assertIn("rate limited, sleeping 6s", err.getvalue())
 
-    def test_429_reset_beyond_cap_raises_without_sleeping(self):
+    def test_429_reset_beyond_cap_backs_off_with_warning(self):
+        slept, err = [], io.StringIO()
+        s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1300"}),   # 301 s away
+                        FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "99999"}),
+                        FakeResponse(json=[{"id": "1"}]))
+        with redirect_stderr(err):
+            out = client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
+        self.assertEqual((slept, out), ([1, 2], [{"id": "1"}]))
+        self.assertIn("not trusted", err.getvalue())
+
+    def test_429_reset_beyond_cap_raises_only_when_attempts_run_out(self):
         slept = []
-        s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1300"}))   # 301 s away
-        with self.assertRaisesRegex(SentryError, "rate limited"):
+        s = FakeSession(*[FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "5000"}) for _ in range(5)])
+        with self.assertRaises(requests.HTTPError):
             client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
-        self.assertEqual((slept, len(s.calls)), ([], 1))
+        self.assertEqual((slept, len(s.calls)), ([1, 2, 4, 8], 5))
 
     def test_429_reset_at_cap_sleeps(self):
         slept = []
