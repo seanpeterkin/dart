@@ -1,12 +1,12 @@
 """What a source (a tool we migrate from) implements.
 
-A source reads its tool's assets and returns Dash0 documents built with dd2dash0.core.assets,
+A source reads its tool's assets and returns Dash0 documents built with dart.core.assets,
 wrapped in a ConvertResult. Everything after that (file names, Terraform, report, validation)
 is shared, so a new source only has to understand its own tool.
 
 To add a source:
-  1. Create dd2dash0/sources/<key>/__init__.py with a Source subclass and `SOURCE = YourSource()`.
-  2. Register it in dd2dash0/sources/__init__.py.
+  1. Create dart/sources/<key>/__init__.py with a Source subclass and `SOURCE = YourSource()`.
+  2. Register it in dart/sources/__init__.py.
   3. Add fixtures under tests/fixtures/<key>/ and a golden test, like tests/test_golden.py.
 """
 from ..core.model import SourceInfo
@@ -28,7 +28,7 @@ class Source:
         raise NotImplementedError
 
     def convert(self, args, bundle_dir):
-        """Read a bundle and return a dd2dash0.core.model.ConvertResult."""
+        """Read a bundle and return a dart.core.model.ConvertResult."""
         raise NotImplementedError
 
     def compare(self, args, out_dir):

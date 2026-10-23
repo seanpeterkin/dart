@@ -3,7 +3,7 @@ import os
 
 
 def load_env(path=None):
-    path = path or os.environ.get("DD2DASH0_ENV_FILE") or os.path.join(os.getcwd(), ".env")
+    path = path or os.environ.get("DART_ENV_FILE") or os.path.join(os.getcwd(), ".env")
     if not os.path.exists(path):
         here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
         path = here if os.path.exists(here) else path

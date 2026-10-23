@@ -1,6 +1,8 @@
-# dd2dash0
+# DART
 
-Migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboards, check rules and synthetic checks, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
+**D**ashboards, **A**lerts & **R**ules → **T**erraform.
+
+DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboards, check rules and synthetic checks, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
 
 **Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting.
 
@@ -10,7 +12,7 @@ Migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboar
 git clone https://github.com/seanpeterkin/migration-tool.git && cd migration-tool
 pip3 install -r requirements.txt
 cp .env.example .env        # fill in Datadog and Dash0 credentials
-./dd2dash0.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
+./dart.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
 cd dash0/terraform && terraform init && terraform plan
 ```
 
@@ -18,8 +20,8 @@ cd dash0/terraform && terraform init && terraform plan
 
 | Path | What it is |
 | --- | --- |
-| `dd2dash0/` | The CLI (Python 3.10+ recommended; 3.9 works, `requests` + `PyYAML`) |
-| `dd2dash0.sh` | Wrapper; run it from any directory |
+| `dart/` | The CLI (Python 3.10+ recommended; 3.9 works, `requests` + `PyYAML`) |
+| `dart.sh` | Wrapper; run it from any directory |
 | `mapping.example.yaml` | Example overrides for tag, host-metric and APM name mappings |
 | `.env.example` | Credential template |
 | `GUIDE.md`, `GUIDE.pdf` | The user guide |
@@ -33,7 +35,7 @@ cd dash0/terraform && terraform init && terraform plan
 | `migrate` | `export` + `convert` in one run |
 | `compare` | Evaluate each monitor and synthetic test in Datadog and Dash0 and print both results |
 
-Each command takes the source tool to migrate from (`datadog` today). Run `./dd2dash0.sh <command> <source> --help` for all flags.
+Each command takes the source tool to migrate from (`datadog` today). Run `./dart.sh <command> <source> --help` for all flags.
 
 ## How it is organised
 
@@ -41,17 +43,17 @@ The tool has two halves: a **source** reads one tool's assets, and a shared **wr
 
 | Path | What it holds |
 | --- | --- |
-| `dd2dash0/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog` today |
-| `dd2dash0/core/assets.py` | Builders for Dash0 dashboards, check rules and synthetic checks, including Dash0's rules (folder paths, evaluation intervals, rules created disabled when they need review) |
-| `dd2dash0/core/logs.py`, `core/promql.py` | Log filters and PromQL escaping shared by every source |
-| `dd2dash0/core/writer.py` | Writes YAML with unique names, the Terraform module and the migration report, and runs `--validate` |
-| `dd2dash0/cli.py` | `migrate`, `export`, `convert`, `compare`, each followed by the source |
+| `dart/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog` today |
+| `dart/core/assets.py` | Builders for Dash0 dashboards, check rules and synthetic checks, including Dash0's rules (folder paths, evaluation intervals, rules created disabled when they need review) |
+| `dart/core/logs.py`, `core/promql.py` | Log filters and PromQL escaping shared by every source |
+| `dart/core/writer.py` | Writes YAML with unique names, the Terraform module and the migration report, and runs `--validate` |
+| `dart/cli.py` | `migrate`, `export`, `convert`, `compare`, each followed by the source |
 
 ### Adding a source
 
-1. Create `dd2dash0/sources/<name>/__init__.py` with a `Source` subclass (see `sources/base.py`) and `SOURCE = YourSource()`.
+1. Create `dart/sources/<name>/__init__.py` with a `Source` subclass (see `sources/base.py`) and `SOURCE = YourSource()`.
 2. Implement `export` (download into a bundle directory) and `convert` (read the bundle, return a `ConvertResult` of Dash0 documents built with `core.assets`). `compare` is optional.
-3. Register it in `dd2dash0/sources/__init__.py`. The CLI picks it up as `migrate <name>`, `export <name>` and so on.
+3. Register it in `dart/sources/__init__.py`. The CLI picks it up as `migrate <name>`, `export <name>` and so on.
 4. Add fixtures under `tests/fixtures/<name>/` and a golden test like `tests/test_golden.py`.
 
 ## Development

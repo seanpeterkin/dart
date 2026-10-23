@@ -1,5 +1,5 @@
-# Override any default in dd2dash0/mapping.py. Only list what differs.
-# Pass with: ./dd2dash0.sh convert datadog --mapping mapping.example.yaml ...
+# Override any default in dart/mapping.py. Only list what differs.
+# Pass with: ./dart.sh convert datadog --mapping mapping.example.yaml ...
 
 tags:
   # Your services set deployment.environment instead of deployment.environment.name

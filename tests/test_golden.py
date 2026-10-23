@@ -1,7 +1,7 @@
 """
 Golden-file tests over `convert` output.
 
-Runs `dd2dash0 convert` on the synthetic Datadog bundles in tests/fixtures/ and
+Runs `dart convert` on the synthetic Datadog bundles in tests/fixtures/ and
 compares every written file and directory, byte for byte, with tests/golden/.
 
   python3 -m unittest discover -s tests -v                  # run
@@ -24,9 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from dd2dash0 import cli  # noqa: E402
-from dd2dash0 import env as dd_env  # noqa: E402
-from dd2dash0.core import validate  # noqa: E402
+from dart import cli  # noqa: E402
+from dart import env as dd_env  # noqa: E402
+from dart.core import validate  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "datadog")
 FIXTURES_MIN = os.path.join(ROOT, "tests", "fixtures", "datadog-minimal")
@@ -38,7 +38,7 @@ KEEP = ".gitkeep"  # git drops empty dirs; golden keeps them with this marker, t
 
 
 def _credential_key(k):
-    return k.startswith(("DD_", "DASH0_")) or k == "DD2DASH0_ENV_FILE"
+    return k.startswith(("DD_", "DASH0_")) or k == "DART_ENV_FILE"
 
 
 def clean_env(**extra):
@@ -138,7 +138,7 @@ class GoldenConvertTest(unittest.TestCase):
     maxDiff = None
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="dd2dash0-golden-")
+        self.tmp = tempfile.mkdtemp(prefix="dart-golden-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
     def _convert(self, sub, bundle=FIXTURES, *flags, **kw):
@@ -191,8 +191,8 @@ class GoldenConvertTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(out, "check-rules", "keep.txt")))
 
     def test_convert_is_deterministic_across_hash_seeds(self):
-        # load_env is disabled in the child too: dd2dash0/../.env would otherwise be read whatever the cwd
-        code = ("import sys, dd2dash0.cli as c; c.load_env = lambda *a, **k: None; "
+        # load_env is disabled in the child too: dart/../.env would otherwise be read whatever the cwd
+        code = ("import sys, dart.cli as c; c.load_env = lambda *a, **k: None; "
                 "c.main(sys.argv[1:])")
         trees = []
         for seed in ("0", "1"):

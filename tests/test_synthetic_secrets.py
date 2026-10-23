@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 
 import yaml
 
-from dd2dash0 import cli
+from dart import cli
 
 PASSWORD = "Fixture-Pa55word-do-not-leak"
 

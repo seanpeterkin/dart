@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install bandit==1.7.10
-      - run: bandit -r dd2dash0 --severity-level medium --confidence-level medium
+      - run: bandit -r dart --severity-level medium --confidence-level medium
 
   dependencies:
     name: Dependency audit (pip-audit)
