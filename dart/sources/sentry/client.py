@@ -16,6 +16,8 @@ DEFAULT_BASE = "https://sentry.io"
 PER_PAGE = 100
 BACKOFF = (1, 2, 4, 8)            # seconds between the 5 attempts
 RETRY_STATUS = (502, 503, 504)
+MAX_RATE_LIMIT_SLEEP = 300        # a longer X-Sentry-Rate-Limit-Reset wait raises instead of hanging the export
+MAX_PAGES = 1000                  # 100k items per list; more means a server-side loop
 
 _LINK = re.compile(r'<[^>]*>((?:\s*;\s*\w+\s*=\s*"[^"]*")*)')
 _ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
@@ -33,12 +35,15 @@ def _region_ok(url):
 
 
 def _next_cursor(link_header):
-    """Cursor of the rel="next" entry when it has results="true", else None."""
+    """Cursor of the rel="next" entry; None only when it says results="false" (or there is no such entry)."""
     for m in _LINK.finditer(link_header or ""):
         attrs = dict(_ATTR.findall(m.group(1)))
         if attrs.get("rel") == "next":
-            if attrs.get("results") != "true":
+            if attrs.get("results") == "false":
                 return None
+            if attrs.get("results") != "true":
+                raise SentryError(f"Link header: next page with results={attrs.get('results')!r}, "
+                                  "expected \"true\" or \"false\"")
             if not attrs.get("cursor"):
                 raise SentryError("Link header: next page announced without a cursor")
             return attrs["cursor"]
@@ -55,6 +60,9 @@ class Sentry:
         if not self.org:
             raise SentryError("SENTRY_ORG is not set (the organization slug)")
         self.base_url = (base_url or os.environ.get("SENTRY_BASE_URL") or "").rstrip("/") or None
+        if self.base_url and not _region_ok(self.base_url):
+            raise SentryError(f"SENTRY_BASE_URL {self.base_url!r} is not an https sentry.io host "
+                              "(only sentry.io SaaS is supported, e.g. https://de.sentry.io)")
         self.session = session or requests.Session()
         self.sleep, self.clock = sleep, clock
         self._api_base = self.base_url
@@ -84,15 +92,23 @@ class Sentry:
                 raise requests.HTTPError(self._explain(r.status_code, url, scope), response=r)
             if attempt == len(BACKOFF):
                 break
-            self.sleep(self._delay(r, attempt))
+            delay = self._delay(r, attempt, url)
+            what = "rate limited" if r.status_code == 429 else f"Sentry {r.status_code}"
+            print(f"  {what}, sleeping {delay}s", file=sys.stderr)
+            self.sleep(delay)
         raise requests.HTTPError(f"Sentry {r.status_code} on {url} after {attempt + 1} attempts", response=r)
 
-    def _delay(self, r, attempt):
+    def _delay(self, r, attempt, url):
+        """Seconds until X-Sentry-Rate-Limit-Reset (429 only), else exponential backoff."""
         reset = r.headers.get("X-Sentry-Rate-Limit-Reset") if r.status_code == 429 else None
         try:
-            return max(1, int(int(reset) - self.clock()) + 1)
+            delay = max(1, int(int(reset) - self.clock()) + 1)
         except (TypeError, ValueError):
             return BACKOFF[attempt]
+        if delay > MAX_RATE_LIMIT_SLEEP:
+            raise SentryError(f"rate limited on {url} for {delay}s (more than {MAX_RATE_LIMIT_SLEEP}s); "
+                              "try again later")
+        return delay
 
     @staticmethod
     def _explain(status, url, scope):
@@ -119,9 +135,13 @@ class Sentry:
             cursor = _next_cursor(headers.get("Link"))
             if cursor is None:
                 return out
+            if not page:
+                raise SentryError(f"pagination on {url}: empty page announces another page (cursor {cursor})")
             if cursor in seen:
                 raise SentryError(f"pagination loop on {url} (cursor {cursor} repeated)")
             seen.add(cursor)
+            if len(seen) >= MAX_PAGES:
+                raise SentryError(f"pagination on {url}: more than {MAX_PAGES} pages; refusing to continue")
 
     def _optional(self, path, scope):
         """None when the token may not read this (401/403); [] means readable but empty."""
@@ -139,11 +159,12 @@ class Sentry:
     def dashboard(self, did):
         return self._get(f"dashboards/{quote(str(did), safe='')}/")[0]
 
-    def detectors(self, projects=None):
-        return self._paginate("detectors/", "alerts:read", **({"project": list(projects)} if projects else {}))
+    # `project` takes numeric project ids (slugs would need `projectSlug`); callers resolve slugs via projects()
+    def detectors(self, project_ids=None):
+        return self._paginate("detectors/", "alerts:read", **({"project": list(project_ids)} if project_ids else {}))
 
-    def workflows(self, projects=None):
-        return self._paginate("workflows/", "alerts:read", **({"project": list(projects)} if projects else {}))
+    def workflows(self, project_ids=None):
+        return self._paginate("workflows/", "alerts:read", **({"project": list(project_ids)} if project_ids else {}))
 
     def projects(self):
         return self._paginate("projects/", "project:read")

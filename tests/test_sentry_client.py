@@ -63,7 +63,7 @@ class RegionTest(unittest.TestCase):
 
     def test_offdomain_region_url_refused(self):
         for bad in ("https://evil.example.com", "https://de.sentry.io.evil.com", "https://evilsentry.io",
-                    "http://de.sentry.io", "https://sentry.io@evil.com"):
+                    "http://de.sentry.io", "https://sentry.io@evil.com", "https://evil@de.sentry.io"):
             s = FakeSession(org(bad))
             with self.assertRaises(SentryError, msg=bad):
                 client(s).detectors()
@@ -79,6 +79,21 @@ class RegionTest(unittest.TestCase):
         s = FakeSession(FakeResponse(json=[]))
         self.assertEqual(client(s, base_url="https://de.sentry.io").detectors(), [])
         self.assertEqual([c["url"] for c in s.calls], ["https://de.sentry.io/api/0/organizations/acme/detectors/"])
+
+    def test_base_url_override_must_be_https_sentry_io(self):
+        for bad in ("http://de.sentry.io", "https://evil@de.sentry.io", "https://sentry.example.com",
+                    "https://de.sentry.io.evil.com"):
+            s = FakeSession()
+            with self.assertRaisesRegex(SentryError, "SENTRY_BASE_URL", msg=bad):
+                client(s, base_url=bad)
+            self.assertEqual(s.calls, [])
+
+    def test_userinfo_on_sentry_host_refused(self):
+        # the only case where the host IS a sentry.io host: just the userinfo clause refuses it
+        s = FakeSession(org("https://evil@de.sentry.io"))
+        with self.assertRaises(SentryError):
+            client(s).detectors()
+        self.assertEqual(len(s.calls), 1)
 
     def test_empty_base_url_from_env_file_still_discovers(self):
         # .env.example ships `SENTRY_BASE_URL=`, which load_env turns into an empty string
@@ -132,16 +147,49 @@ class PaginationTest(unittest.TestCase):
         with self.assertRaises(SentryError):
             client(s, base_url="https://de.sentry.io").detectors()
 
-    def test_project_filter_passed_to_lists(self):
-        s = FakeSession(FakeResponse(json=[]), FakeResponse(json=[]))
+    def test_project_ids_passed_to_lists(self):
+        # Sentry's `project` parameter takes numeric ids; export resolves --project slugs before calling
+        s = FakeSession(FakeResponse(json=[]), FakeResponse(json=[]), FakeResponse(json=[]))
         c = client(s, base_url="https://de.sentry.io")
-        c.detectors(projects=["backend", "web"])
-        c.workflows(projects=["backend"])
-        self.assertEqual(s.calls[0]["params"]["project"], ["backend", "web"])
-        self.assertEqual(s.calls[1]["params"]["project"], ["backend"])
+        c.detectors(project_ids=["2", "11"])
+        c.workflows(project_ids=["2"])
+        c.detectors()
+        self.assertEqual(s.calls[0]["params"]["project"], ["2", "11"])
+        self.assertEqual(s.calls[1]["params"]["project"], ["2"])
+        self.assertNotIn("project", s.calls[2]["params"])
+
+    def test_next_without_results_attribute_raises_not_truncates(self):
+        s = FakeSession(FakeResponse(json=[{"id": "1"}],
+                                     headers={"Link": '<https://x/>; rel="next"; cursor="0:100:0"'}))
+        with self.assertRaisesRegex(SentryError, "results"):
+            client(s, base_url="https://de.sentry.io").detectors()
+        self.assertEqual(len(s.calls), 1)
+
+    def test_results_false_stops(self):
+        s = FakeSession(FakeResponse(json=[{"id": "1"}], headers=link("0:0:1", "0:100:0", "false")))
+        self.assertEqual(client(s, base_url="https://de.sentry.io").detectors(), [{"id": "1"}])
+
+    def test_empty_page_announcing_next_raises(self):
+        s = FakeSession(FakeResponse(json=[{"id": "1"}], headers=link("0:0:1", "0:100:0", "true")),
+                        FakeResponse(json=[], headers=link("0:0:1", "0:200:0", "true")))
+        with self.assertRaisesRegex(SentryError, "empty page"):
+            client(s, base_url="https://de.sentry.io").detectors()
+        self.assertEqual(len(s.calls), 2)
+
+    def test_page_cap(self):
+        s = FakeSession(*[FakeResponse(json=[{"id": str(i)}], headers=link("0:0:1", f"0:{i}:0", "true"))
+                          for i in range(1, 4)])
+        with mock.patch("dart.sources.sentry.client.MAX_PAGES", 3):
+            with self.assertRaisesRegex(SentryError, "more than 3 pages"):
+                client(s, base_url="https://de.sentry.io").detectors()
+        self.assertEqual(len(s.calls), 3)
 
 
 class RetryTest(unittest.TestCase):
+    def setUp(self):
+        quiet = mock.patch("sys.stderr", new_callable=io.StringIO)   # retry messages; asserted where it matters
+        quiet.start()
+        self.addCleanup(quiet.stop)
     def test_429_sleeps_until_sentry_reset(self):
         slept = []
         s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1005", "X-RateLimit-Reset": "50"}),
@@ -149,6 +197,32 @@ class RetryTest(unittest.TestCase):
         out = client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
         self.assertEqual(slept, [6])
         self.assertEqual(out, [{"id": "1"}])
+
+    def test_429_announces_sleep_on_stderr(self):
+        err = io.StringIO()
+        s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1005"}), FakeResponse(json=[]))
+        with redirect_stderr(err):
+            client(s, base_url="https://de.sentry.io").detectors()
+        self.assertIn("rate limited, sleeping 6s", err.getvalue())
+
+    def test_429_reset_beyond_cap_raises_without_sleeping(self):
+        slept = []
+        s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1300"}))   # 301 s away
+        with self.assertRaisesRegex(SentryError, "rate limited"):
+            client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
+        self.assertEqual((slept, len(s.calls)), ([], 1))
+
+    def test_429_reset_at_cap_sleeps(self):
+        slept = []
+        s = FakeSession(FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "1299"}), FakeResponse(json=[]))
+        client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
+        self.assertEqual(slept, [300])
+
+    def test_503_with_reset_header_uses_backoff(self):
+        slept = []
+        s = FakeSession(FakeResponse(503, headers={"X-Sentry-Rate-Limit-Reset": "1100"}), FakeResponse(json=[]))
+        client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
+        self.assertEqual(slept, [1])
 
     def test_429_reset_in_the_past_sleeps_at_least_one_second(self):
         slept = []
