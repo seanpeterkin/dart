@@ -27,6 +27,12 @@ def _hcl_str(s):
     return json.dumps(s)
 
 
+def _map_lines(entries, indent="    "):
+    """`key = value` lines with the `=` aligned the way `terraform fmt` does."""
+    width = max((len(k) for k, _ in entries), default=0)
+    return [f"{indent}{k.ljust(width)} = {v}" for k, v in entries]
+
+
 def write(out_dir, dashboards, rules, channels, dataset, synthetics=()):
     """
     dashboards: [(key, filename)]
@@ -69,15 +75,14 @@ variable "notification_secrets" {{
     PagerDuty: integration key, Opsgenie: API key, webhook/Teams: URL.
     Channels without a secret are skipped, so `plan` works before you have them.
   EOT
-  type      = map(string)
-  default   = {{}}
-  sensitive = true
+  type        = map(string)
+  default     = {{}}
+  sensitive   = true
 }}
 ''')
 
     lines = ["locals {", "  # key => YAML file under ../dashboards", "  dashboards = {"]
-    for key, fn in dashboards:
-        lines.append(f"    {hcl_key(key)} = {_hcl_str(fn)}")
+    lines += _map_lines([(hcl_key(key), _hcl_str(fn)) for key, fn in dashboards])
     lines += ["  }", "}", "", '''resource "dash0_dashboard" "migrated" {
   for_each       = local.dashboards
   dashboard_yaml = file("${path.module}/../dashboards/${each.value}")
@@ -87,8 +92,8 @@ variable "notification_secrets" {{
 
     lines = ["locals {", "  # key => YAML file under ../check-rules and the notification channels it routes to",
              "  check_rules = {"]
-    for key, fn, chans in rules:
-        lines.append(f"    {hcl_key(key)} = {{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
+    lines += _map_lines([(hcl_key(key), f"{{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
+                         for key, fn, chans in rules])
     lines += ["  }", "",
               "  check_rule_docs = {",
               '    for k, v in local.check_rules : k => yamldecode(file("${path.module}/../check-rules/${v.file}"))',
@@ -122,9 +127,9 @@ variable "notification_secrets" {{
 
     lines = ["locals {", "  # Found in Datadog monitor messages (@slack-..., @pagerduty-..., @email).",
              "  notification_channels = {"]
-    for key, c in sorted(channels.items()):
-        lines.append(f"    {hcl_key(key)} = {{ type = {_hcl_str(c['type'])}, name = {_hcl_str(c['handle'].lstrip('@'))}, "
-                     f"target = {_hcl_str(c['target'])} }}")
+    lines += _map_lines([(hcl_key(key), f"{{ type = {_hcl_str(c['type'])}, name = {_hcl_str(c['handle'].lstrip('@'))}, "
+                                         f"target = {_hcl_str(c['target'])} }}")
+                         for key, c in sorted(channels.items())])
     lines += ["  }", "}", "", '''locals {
   # Each channel type has a differently shaped config, so they are built as JSON
   # strings (one type for every branch) and decoded in the resource.
@@ -161,8 +166,8 @@ resource "dash0_notification_channel" "migrated" {
 
     lines = ["locals {", "  # key => YAML file under ../synthetic-checks and the notification channels it routes to",
              "  synthetic_checks = {"]
-    for key, fn, chans in synthetics:
-        lines.append(f"    {hcl_key(key)} = {{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
+    lines += _map_lines([(hcl_key(key), f"{{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
+                         for key, fn, chans in synthetics])
     lines += ["  }", "",
               "  synthetic_check_docs = {",
               '    for k, v in local.synthetic_checks : k => yamldecode(file("${path.module}/../synthetic-checks/${v.file}"))',
