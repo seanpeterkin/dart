@@ -155,7 +155,12 @@ class SyntheticsConverter:
             if auth.get("type", "web") != "web":
                 notes.append(f"`{auth.get('type')}` authentication is not supported; set it up by hand")
             else:
-                request["basicAuthentication"] = {"username": auth["username"], "password": auth.get("password", "")}
+                # Never write the password into YAML that gets committed. Terraform injects it from
+                # var.synthetic_check_passwords; until then the check is created disabled.
+                request["basicAuthentication"] = {"username": auth["username"], "password": ""}
+                entry["needs_password"] = True
+                notes.append("basic-auth password is not exported; the check stays disabled until the password "
+                             "is set in the Terraform variable `synthetic_check_passwords` (or in the YAML before `dash0 apply`)")
         for k in ("certificate", "proxy", "dnsServer"):
             if req.get(k):
                 notes.append(f"request `{k}` setting is not supported")
@@ -181,7 +186,8 @@ class SyntheticsConverter:
         manual = bool(uses_vars) or not critical
         if manual:
             entry["status"] = "manual"
-        elif any("dropped" in n or "not supported" in n or "no Dash0 location" in n for n in notes):
+        elif entry.get("needs_password") or any(
+                "dropped" in n or "not supported" in n or "no Dash0 location" in n for n in notes):
             entry["status"] = "approximated"
 
         labels = {"migrated_from": "datadog", "datadog_test_id": str(test.get("public_id", ""))}
@@ -193,7 +199,7 @@ class SyntheticsConverter:
             "kind": "Dash0SyntheticCheck",
             "metadata": {"name": slug(name), "annotations": {"dash0.com/folder-path": FOLDER}},
             "spec": {
-                "enabled": test.get("status", "live") == "live" and not manual,
+                "enabled": test.get("status", "live") == "live" and not manual and not entry.get("needs_password"),
                 "display": {"name": name},
                 "labels": labels,
                 "notifications": {"channels": []},
@@ -209,6 +215,7 @@ class SyntheticsConverter:
                              "strategy": "all_locations"},
             },
         }
+        entry["live"] = test.get("status", "live") == "live" and not manual
         entry["dash0"] = {"interval": doc["spec"]["schedule"]["interval"],
                           "locations": doc["spec"]["schedule"]["locations"], "assertions": len(critical)}
         return doc, entry

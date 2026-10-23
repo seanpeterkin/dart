@@ -37,7 +37,7 @@ def write(out_dir, dashboards, rules, channels, dataset, synthetics=()):
     """
     dashboards: [(key, filename)]
     rules:      [(key, filename, [channel_keys])]
-    synthetics: [(key, filename, [channel_keys])]
+    synthetics: [(key, filename, [channel_keys], {"basic_auth": bool, "live": bool})]
     channels:   {channel_key: {"type", "target", "handle"}}
     """
     tf = os.path.join(out_dir, "terraform")
@@ -74,6 +74,17 @@ variable "notification_secrets" {{
     keyed by channel key (see notification_channels.tf). Slack: webhook URL,
     PagerDuty: integration key, Opsgenie: API key, webhook/Teams: URL.
     Channels without a secret are skipped, so `plan` works before you have them.
+  EOT
+  type        = map(string)
+  default     = {{}}
+  sensitive   = true
+}}
+
+variable "synthetic_check_passwords" {{
+  description = <<-EOT
+    Basic-auth passwords for migrated synthetic checks, keyed by check key (see
+    synthetic_checks.tf). They are never written to the YAML files. A check that
+    needs a password stays disabled until its password is set here.
   EOT
   type        = map(string)
   default     = {{}}
@@ -166,8 +177,11 @@ resource "dash0_notification_channel" "migrated" {
 
     lines = ["locals {", "  # key => YAML file under ../synthetic-checks and the notification channels it routes to",
              "  synthetic_checks = {"]
-    lines += _map_lines([(hcl_key(key), f"{{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])} }}")
-                         for key, fn, chans in synthetics])
+    lines += _map_lines([
+        (hcl_key(key), f"{{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])}, "
+                       f"basic_auth = {str(bool((extra or [{}])[0].get('basic_auth'))).lower()}, "
+                       f"live = {str(bool((extra or [{}])[0].get('live', True))).lower()} }}")
+        for key, fn, chans, *extra in synthetics])
     lines += ["  }", "",
               "  synthetic_check_docs = {",
               '    for k, v in local.synthetic_checks : k => yamldecode(file("${path.module}/../synthetic-checks/${v.file}"))',
@@ -177,16 +191,33 @@ resource "dash0_notification_channel" "migrated" {
               "      for c in v.channels : dash0_notification_channel.migrated[c].id",
               "      if contains(keys(dash0_notification_channel.migrated), c)",
               "    ]",
+              "  }", "",
+              "  # A check that needs a basic-auth password is enabled only once the password is set.",
+              "  synthetic_check_enabled = {",
+              "    for k, v in local.synthetic_checks : k => (",
+              '      v.basic_auth ? v.live && lookup(var.synthetic_check_passwords, k, "") != "" : local.synthetic_check_docs[k].spec.enabled',
+              "    )",
               "  }",
               "}", "",
               '''resource "dash0_synthetic_check" "migrated" {
   for_each = local.synthetic_checks
 
   # Synthetic checks take channel UUIDs in spec.notifications.channels.
+  # Basic-auth passwords come from var.synthetic_check_passwords, never from the YAML.
   synthetic_check_yaml = yamlencode(merge(local.synthetic_check_docs[each.key], {
     spec = merge(local.synthetic_check_docs[each.key].spec, {
+      enabled = local.synthetic_check_enabled[each.key]
       notifications = merge(local.synthetic_check_docs[each.key].spec.notifications, {
         channels = local.synthetic_check_channel_ids[each.key]
+      })
+      plugin = merge(local.synthetic_check_docs[each.key].spec.plugin, {
+        spec = merge(local.synthetic_check_docs[each.key].spec.plugin.spec, {
+          request = merge(local.synthetic_check_docs[each.key].spec.plugin.spec.request, try({
+            basicAuthentication = merge(local.synthetic_check_docs[each.key].spec.plugin.spec.request.basicAuthentication, {
+              password = lookup(var.synthetic_check_passwords, each.key, "")
+            })
+          }, {}))
+        })
       })
     })
   }))
@@ -212,6 +243,10 @@ output "synthetic_check_urls" {
         if c["type"] != "email_v2":
             ex.append(f'  # {hcl_key(key)} = "..."   # {c["type"]} for {c["handle"]}')
     ex.append("}")
+    auth = [hcl_key(k) for k, _, _, *x in synthetics if x and x[0].get("basic_auth")]
+    if auth:
+        ex += ["", "# Basic-auth passwords for synthetic checks (never written to the YAML files)",
+               "synthetic_check_passwords = {"] + [f'  # {k} = "..."' for k in auth] + ["}"]
     _w(tf, "terraform.tfvars.example", "\n".join(ex) + "\n")
     return tf
 
