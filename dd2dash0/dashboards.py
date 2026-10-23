@@ -134,6 +134,8 @@ class DashboardConverter:
         if t in ("timeseries", "query_value", "toplist", "query_table", "sunburst", "change", "heatmap",
                  "distribution", "scatterplot", "geomap", "treemap"):
             queries = self._requests(d, entry, t)
+            if not queries and entry["status"] == "manual":
+                return _markdown(title or t, "**Not migrated automatically.**\n\n" + "\n".join(f"- {n}" for n in entry["notes"]))
             plugin = self._plugin(t, d, entry)
             if t == "query_value" and plugin["spec"]["calculation"] == "sum" and any(
                     "/" in q["datadog"].split("where")[0] for q in entry["queries"]):
@@ -235,8 +237,11 @@ class DashboardConverter:
         notes = []
         agg = (q.get("compute") or {}).get("aggregation", "count")
         if agg != "count":
+            # A count chart would look valid but answer a different question; leave a placeholder instead.
             entry["status"] = "manual"
-            entry["notes"].append(f"log `{agg}` aggregation over a measure needs a log-derived metric")
+            entry["notes"].append(f"log `{agg}` over a measure has no Dash0 query equivalent; "
+                                  "create a log-derived metric (signal to metrics) and chart that")
+            return None
         groups = [to_label(self.mapping.log_field(g["facet"])) for g in q.get("group_by") or []]
         sel = logs_selector((q.get("search") or {}).get("query", ""), self.mapping, notes)
         by = f" by ({', '.join(groups)})" if groups else ""

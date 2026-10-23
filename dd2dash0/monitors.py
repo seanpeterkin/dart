@@ -41,6 +41,15 @@ def parse_handles(message):
     return channels
 
 
+def plain_name(name):
+    """Monitor name with Datadog template variables turned into plain words.
+
+    Rule names cannot be templated: `High CPU on {{host.name}}` -> `High CPU on host`."""
+    text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", name or "")
+    text = re.sub(r"\{\{\s*([\w.\-]+?)(?:\.name)?\s*\}\}", lambda m: re.sub(r"[._]", " ", m.group(1)), text)
+    return re.sub(r"\s+", " ", text).strip() or "untitled"
+
+
 def convert_message(msg, mapping):
     """DD monitor template -> Prometheus alert template."""
     text = _HANDLE.sub("", msg or "")
@@ -78,6 +87,10 @@ class MonitorConverter:
             entry["status"] = "manual"
             entry["notes"].append(f"query not parseable: {e}")
             return None, entry
+        if expr is None:  # no faithful Dash0 expression; do not create a rule that measures something else
+            entry["status"] = "manual"
+            entry["notes"].extend(notes)
+            return None, entry
         entry["notes"].extend(notes)
         entry["status"] = status
         entry["promql"] = f"{expr} {cmp_} $__threshold"
@@ -93,8 +106,9 @@ class MonitorConverter:
                 entry["notes"].append(f"option `{k}={opts[k]}` not carried over; review in Dash0")
 
         annotations = {
-            "summary": name,
-            "description": convert_message(mon.get("message"), self.mapping) or name,
+            "summary": convert_message(name, self.mapping) or plain_name(name),
+            "description": (convert_message(mon.get("message"), self.mapping)
+                            or convert_message(name, self.mapping) or plain_name(name)),
             "dash0-threshold-critical": _num(crit),
             "dash0-enabled": "false" if status == "manual" else "true",
         }
@@ -120,7 +134,7 @@ class MonitorConverter:
                 "name": "datadog",
                 "interval": interval,
                 "rules": [{
-                    "alert": name,
+                    "alert": plain_name(name),
                     "expr": entry["promql"],
                     "for": "0s",
                     "keep_firing_for": "0s",
@@ -169,8 +183,9 @@ class MonitorConverter:
         chain = dict(re.findall(r'\.(\w+)\(([^)]*)\)', m.group("chain")))
         rollup = [a.strip().strip('"') for a in chain.get("rollup", '"count"').split(",")]
         if rollup[0] != "count":
-            status = "manual"
-            notes.append(f"log rollup `{rollup[0]}` over a measure needs a log-derived metric")
+            notes.append(f"log `{rollup[0]}` over a measure has no Dash0 query equivalent; no rule created. "
+                         "Create a log-derived metric (signal to metrics) and alert on that")
+            return None, m.group("cmp"), notes, "manual"
         groups = [to_label(self.mapping.log_field(g.strip().strip('"'))) for g in chain.get("by", "").split(",") if g.strip().strip('"')]
         win = chain.get("last", '"5m"').strip('"')
         sel = logs_selector(m.group("q").replace('\\"', '"'), self.mapping, notes)

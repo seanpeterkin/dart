@@ -100,6 +100,25 @@ def _yaml(path, doc):
         yaml.safe_dump(doc, f, sort_keys=False, allow_unicode=True, width=1000)
 
 
+def _unique(base, used, ident):
+    """File / Terraform key for an asset; two Datadog assets with the same name must not overwrite each other."""
+    name = base
+    if name in used:
+        name = f"{base}-{slug(str(ident))}" if ident not in (None, "") else base
+        n = 2
+        while name in used:
+            name, n = f"{base}-{n}", n + 1
+    used.add(name)
+    return name
+
+
+def _renamed(entry, doc, key, base):
+    doc["metadata"]["name"] = key
+    if key != base:
+        entry.setdefault("notes", []).append(f"another asset has the same name; written as `{key}.yaml`")
+        print(f"  note: name `{base}` already used, written as `{key}`")
+
+
 def _for_validation(expr):
     e = re.sub(r"\s*(>=|<=|>|<|==|!=)\s*\$__threshold\s*$", "", expr)
     e = e.replace("$__interval", "5m").replace("$__rate_interval", "5m").replace("$__range", "1h")
@@ -122,17 +141,21 @@ def cmd_convert(args):
     dconv = DashboardConverter(mapping, types, args.dataset)
     dash_reports, tf_dash = [], []
     ddir = os.path.join(args.bundle, "dashboards")
+    used = set()
     for fn in sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []:
         dd = json.load(open(os.path.join(ddir, fn)))
         doc, widgets = dconv.convert(dd)
-        name = f"{slug(dd['title'])}.yaml"
+        key = _unique(slug(dd["title"]), used, dd.get("id"))
+        rep = {"title": dd["title"], "id": dd.get("id"), "file": f"{key}.yaml", "widgets": widgets}
+        _renamed(rep, doc, key, slug(dd["title"]))
+        name = f"{key}.yaml"
         _yaml(os.path.join(out, "dashboards", name), doc)
-        tf_dash.append((slug(dd["title"]), name))
-        dash_reports.append({"title": dd["title"], "id": dd.get("id"), "file": name, "widgets": widgets})
+        tf_dash.append((key, name))
+        dash_reports.append(rep)
         print(f"  dashboard  {dd['title']}  ->  dashboards/{name}")
 
     mconv = MonitorConverter(mapping, types, args.dataset)
-    mon_reports, tf_rules, channels = [], [], {}
+    mon_reports, tf_rules, channels, used_rules = [], [], {}, set()
     mons = json.load(open(os.path.join(args.bundle, "monitors.json"))) if os.path.exists(
         os.path.join(args.bundle, "monitors.json")) else []
     for mon in mons:
@@ -147,15 +170,17 @@ def cmd_convert(args):
             channels[k] = c
             ch_keys.append(k)
         if doc:
-            name = f"{slug(mon['name'])}.yaml"
+            key = _unique(slug(mon["name"]), used_rules, mon.get("id"))
+            _renamed(entry, doc, key, slug(mon["name"]))
+            name = f"{key}.yaml"
             _yaml(os.path.join(out, "check-rules", name), doc)
-            tf_rules.append((slug(mon["name"]), name, ch_keys))
+            tf_rules.append((key, name, ch_keys))
             entry["file"] = name
         mon_reports.append(entry)
         print(f"  monitor    {mon['name']}  ->  {entry['status']}")
 
     sconv = SyntheticsConverter()
-    syn_reports, tf_syn, syn_docs = [], [], {}
+    syn_reports, tf_syn, syn_docs, used_syn = [], [], {}, set()
     sdir = os.path.join(args.bundle, "synthetics")
     for fn in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
         test = json.load(open(os.path.join(sdir, fn)))
@@ -166,9 +191,11 @@ def cmd_convert(args):
             channels[k] = c
             ch_keys.append(k)
         if doc:
-            name = f"{slug(test['name'])}.yaml"
+            key = _unique(slug(test["name"]), used_syn, test.get("public_id"))
+            _renamed(entry, doc, key, slug(test["name"]))
+            name = f"{key}.yaml"
             _yaml(os.path.join(out, "synthetic-checks", name), doc)
-            tf_syn.append((slug(test["name"]), name, ch_keys,
+            tf_syn.append((key, name, ch_keys,
                            {"basic_auth": bool(entry.get("needs_password")), "live": bool(entry.get("live"))}))
             entry["file"] = name
             syn_docs[name] = doc

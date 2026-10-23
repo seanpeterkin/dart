@@ -23,8 +23,10 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_rep
           f"| Widgets | {len(widgets)} | {wc['translated']} | {wc['approximated']} | {wc['manual']} |",
           f"| Monitors | {len(mon_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |"]
     sc = Counter(e["status"] for e in syn_reports)
-    L += [f"| Synthetic tests | {len(syn_reports)} | {sc['translated']} | {sc['approximated']} | "
-          f"{sc['manual']} |" + (f" ({sc['skipped']} browser tests skipped)" if sc["skipped"] else ""), ""]
+    L += [f"| Synthetic tests | {len(syn_reports)} | {sc['translated']} | {sc['approximated']} | {sc['manual']} |", ""]
+    if sc["skipped"]:
+        n = sc["skipped"]
+        L += [f"Skipped: {n} browser test{'' if n == 1 else 's'} (Dash0 synthetic checks do not support browser tests yet).", ""]
     if validation:
         vc = Counter(v["result"] for v in validation.values())
         L += [f"**Validated against Dash0:** {vc['data']} queries return data, {vc['empty']} parse but return "
