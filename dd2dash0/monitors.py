@@ -50,12 +50,13 @@ def plain_name(name):
     return re.sub(r"\s+", " ", text).strip() or "untitled"
 
 
-def convert_message(msg, mapping):
+def convert_message(msg, mapping, warning=None):
     """DD monitor template -> Prometheus alert template."""
     text = _HANDLE.sub("", msg or "")
     text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", text)       # {{#is_alert}} {{/is_warning}} ...
     text = re.sub(r"\{\{\s*value\s*\}\}", '{{ $value | printf "%.2f" }}', text)
-    text = re.sub(r"\{\{\s*threshold\s*\}\}", "the threshold", text)
+    text = re.sub(r"\{\{\s*threshold\s*\}\}", "{{ $__threshold }}", text)
+    text = re.sub(r"\{\{\s*warn_threshold\s*\}\}", _num(warning) if warning is not None else "the warning threshold", text)
 
     def tag(m):
         key = m.group(1)
@@ -107,7 +108,7 @@ class MonitorConverter:
 
         annotations = {
             "summary": convert_message(name, self.mapping) or plain_name(name),
-            "description": (convert_message(mon.get("message"), self.mapping)
+            "description": (convert_message(mon.get("message"), self.mapping, warn)
                             or convert_message(name, self.mapping) or plain_name(name)),
             "dash0-threshold-critical": _num(crit),
             "dash0-enabled": "false" if status == "manual" else "true",

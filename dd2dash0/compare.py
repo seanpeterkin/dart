@@ -83,7 +83,8 @@ def _d0(d0, expr, at=None):
 
 
 def compare(report_path):
-    rep = json.load(open(report_path))
+    with open(report_path) as f:
+        rep = json.load(f)
     dd, d0 = Datadog(), Dash0()
     rows = []
     for m in rep["monitors"]:
@@ -124,7 +125,8 @@ def compare(report_path):
 
 def compare_synthetics(report_path):
     """Datadog's latest result per location vs. a fresh Dash0 test run of the converted check."""
-    rep = json.load(open(report_path))
+    with open(report_path) as f:
+        rep = json.load(f)
     tests = [e for e in rep.get("synthetics", []) if e.get("file")]
     if not tests:
         return

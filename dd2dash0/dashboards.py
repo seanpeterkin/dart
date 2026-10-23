@@ -195,7 +195,7 @@ class DashboardConverter:
                 for s in dq.legacy_series(r["q"]):
                     out.append(self._one(dq.parse(s), {}, entry, s, wtype))
             elif r.get("queries"):
-                refs, log_qs = {}, {}
+                refs, log_qs, unsupported = {}, {}, set()
                 for q in r["queries"]:
                     ds = q.get("data_source", "metrics")
                     if ds == "metrics":
@@ -203,10 +203,15 @@ class DashboardConverter:
                     elif ds == "logs":
                         log_qs[q["name"]] = q
                     else:
+                        unsupported.add(q["name"])
                         entry["status"] = "manual"
-                        entry["notes"].append(f"`{ds}` data source not supported")
+                        note = f"`{ds}` data source not supported"
+                        if note not in entry["notes"]:
+                            entry["notes"].append(note)
                 for f in r.get("formulas") or [{"formula": n} for n in refs]:
                     formula = f["formula"]
+                    if any(re.search(rf"\b{re.escape(n)}\b", formula) for n in unsupported):
+                        continue  # already reported above; translating it would only add a misleading parse error
                     if formula in log_qs:
                         out.append(self._log_count(log_qs[formula], entry))
                         continue
