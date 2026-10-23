@@ -1,0 +1,9 @@
+{
+  "public_id": "smk-brw-001",
+  "name": "Web login flow",
+  "type": "browser",
+  "status": "live",
+  "locations": [
+    "aws:us-east-1"
+  ]
+}

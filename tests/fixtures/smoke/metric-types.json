@@ -1,0 +1,4 @@
+{
+  "http.server.request.duration": "distribution",
+  "http.server.request.duration.count": "count"
+}

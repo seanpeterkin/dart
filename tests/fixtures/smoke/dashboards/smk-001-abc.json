@@ -1,0 +1,108 @@
+{
+  "id": "smk-001-abc",
+  "title": "Smoke Service Overview",
+  "layout_type": "ordered",
+  "template_variables": [
+    {
+      "name": "env",
+      "prefix": "env",
+      "default": "prod"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "Smoke fixture for CI."
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Requests by route",
+        "requests": [
+          {
+            "q": "sum:http.server.request.duration.count{$env} by {http.route}.as_rate()",
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "p95 latency",
+        "requests": [
+          {
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "p95:http.server.request.duration{$env,service:web}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "response_format": "scalar"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Errors",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Error logs",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "data_source": "logs",
+                      "name": "q",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "service:web status:error"
+                      },
+                      "group_by": []
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q"
+                    }
+                  ],
+                  "response_format": "timeseries"
+                }
+              ]
+            }
+          },
+          {
+            "definition": {
+              "type": "log_stream",
+              "title": "Recent errors",
+              "query": "service:web status:error",
+              "indexes": [],
+              "columns": [
+                "host"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

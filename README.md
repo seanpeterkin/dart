@@ -18,7 +18,7 @@ cd dash0/terraform && terraform init && terraform plan
 
 | Path | What it is |
 | --- | --- |
-| `dd2dash0/` | The CLI (Python 3.9+, `requests` + `PyYAML`) |
+| `dd2dash0/` | The CLI (Python 3.10+ recommended; 3.9 works, `requests` + `PyYAML`) |
 | `dd2dash0.sh` | Wrapper; run it from any directory |
 | `mapping.example.yaml` | Example overrides for tag, host-metric and APM name mappings |
 | `.env.example` | Credential template |
@@ -34,3 +34,19 @@ cd dash0/terraform && terraform init && terraform plan
 | `compare` | Evaluate each monitor and synthetic test in Datadog and Dash0 and print both results |
 
 Run `./dd2dash0.sh <command> --help` for all flags.
+
+## Development
+
+```bash
+pip3 install -r requirements.txt
+python3 -m unittest discover -s tests -v
+```
+
+Every push and pull request runs two GitHub Actions workflows:
+
+| Workflow | Checks |
+| --- | --- |
+| CI | Unit tests on Python 3.9, 3.11 and 3.13; converts `tests/fixtures/smoke` and runs `terraform fmt -check` and `terraform validate` on the generated module |
+| Security | gitleaks secret scan over the full git history, bandit static analysis, pip-audit dependency audit (also weekly) |
+
+Dependabot opens weekly pull requests for Python dependencies and GitHub Actions versions.

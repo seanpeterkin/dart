@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1001,
+    "name": "Web p95 latency high",
+    "type": "query alert",
+    "query": "percentile(last_5m):p95:http.server.request.duration{env:prod,service:web} > 1",
+    "message": "p95 is {{value}}. @slack-web-alerts",
+    "tags": [
+      "team:web"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 1,
+        "warning": 0.5
+      }
+    }
+  },
+  {
+    "id": 1002,
+    "name": "Web error logs",
+    "type": "log alert",
+    "query": "logs(\"service:web status:error\").index(\"*\").rollup(\"count\").by(\"service\").last(\"5m\") > 10",
+    "message": "Errors. @oncall@example.com",
+    "tags": [
+      "team:web"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 10
+      }
+    }
+  },
+  {
+    "id": 1003,
+    "name": "[Synthetics] Web health",
+    "type": "synthetics alert",
+    "query": "",
+    "message": "",
+    "tags": [
+      "team:web"
+    ],
+    "options": {}
+  }
+]
