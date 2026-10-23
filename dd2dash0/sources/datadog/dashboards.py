@@ -1,12 +1,12 @@
 """Datadog dashboard JSON -> Dash0 Perses dashboard YAML."""
 import re
 
+from ...core import assets
+from ...core.promql import to_label
 from . import ddquery as dq
 from .logs import logs_selector, logtable_filters
-from .mapping import to_label
 
 DD_COLS = 12   # Datadog grid width
-P_COLS = 24    # Perses grid width
 UNSUPPORTED_WIDGETS = {
     "hostmap": "Host maps have no Dash0 panel; use the Dash0 Infrastructure view (Resources) instead",
     "slo": "SLO widgets need the SLO itself migrated first (dash0_slo resource)",
@@ -26,17 +26,11 @@ UNSUPPORTED_WIDGETS = {
 }
 
 
-def slug(s, maxlen=60):
-    s = re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
-    return (s[:maxlen].strip("-")) or "untitled"
-
-
 class DashboardConverter:
-    def __init__(self, mapping, metric_types, dataset=None, folder="/Migrated from Datadog"):
+    def __init__(self, mapping, metric_types, source):
         self.mapping = mapping
         self.metric_types = metric_types
-        self.dataset = dataset
-        self.folder = folder if folder.startswith("/") else "/" + folder
+        self.source = source
 
     # ------------------------------------------------------------------ public
     def convert(self, dd):
@@ -44,42 +38,27 @@ class DashboardConverter:
         self.template_vars = {tv["name"]: tv for tv in dd.get("template_variables") or []}
         free = dd.get("layout_type") == "free"
         top_items = []
-        auto = _AutoLayout()
+        auto = assets.AutoLayout()
         for w in dd.get("widgets", []):
             d = w.get("definition", {})
             if d.get("type") == "group":
-                items, gauto = [], _AutoLayout()
+                items, gauto = [], assets.AutoLayout()
                 for cw in d.get("widgets", []):
                     pid = self._panel(cw, d.get("title"))
                     if pid:
                         items.append(self._place(pid, cw, gauto, False))
-                self.layouts.append(_grid(items, d.get("title") or "Group"))
+                self.layouts.append(assets.grid(items, d.get("title") or "Group"))
                 continue
             pid = self._panel(w, None)
             if pid:
                 top_items.append(self._place(pid, w, auto, free))
         if top_items:
-            self.layouts.insert(0, _grid(top_items, None))
+            self.layouts.insert(0, assets.grid(top_items, None))
 
         title = dd.get("title", "Untitled")
-        doc = {
-            "apiVersion": "perses.dev/v1alpha1",
-            "kind": "PersesDashboard",
-            "metadata": {
-                "name": slug(title),
-                "annotations": {"dash0.com/folder-path": self.folder},
-                "labels": {"migrated-from": "datadog", "datadog-dashboard-id": str(dd.get("id", ""))},
-            },
-            "spec": {
-                "display": {"name": title, "description": _desc(dd)},
-                "duration": "1h",
-                "variables": [self._variable(tv) for tv in dd.get("template_variables") or []],
-                "layouts": self.layouts,
-                "panels": self.panels,
-            },
-        }
-        if not doc["spec"]["variables"]:
-            del doc["spec"]["variables"]
+        doc = assets.dashboard(self.source, title, dd.get("id", ""), self.layouts, self.panels,
+                               description=dd.get("description") or "",
+                               variables=[self._variable(tv) for tv in dd.get("template_variables") or []])
         return doc, self.report
 
     # ----------------------------------------------------------------- variables
@@ -106,7 +85,7 @@ class DashboardConverter:
         except dq.TranslationError as e:
             entry["status"] = "manual"
             entry["notes"].append(f"query not parseable: {e}")
-            panel = _markdown(title, f"**Not migrated automatically.** {e}\n\nOriginal Datadog definition type: `{t}`")
+            panel = assets.markdown_panel(title, f"**Not migrated automatically.** {e}\n\nOriginal Datadog definition type: `{t}`")
         if panel is None:
             return None
         self.panels[pid] = panel
@@ -114,7 +93,7 @@ class DashboardConverter:
         return pid
 
     def _pid(self, title):
-        base = slug(title, 40)
+        base = assets.slug(title, 40)
         pid, n = base, 2
         while pid in self.panels:
             pid, n = f"{base}-{n}", n + 1
@@ -124,21 +103,21 @@ class DashboardConverter:
         title = d.get("title") or ""
         if t in ("note", "free_text"):
             text = d.get("content") or d.get("text") or ""
-            return _markdown(title or "Note", text)
+            return assets.markdown_panel(title or "Note", text)
         if t in UNSUPPORTED_WIDGETS:
             entry["status"] = "manual"
             entry["notes"].append(UNSUPPORTED_WIDGETS[t])
-            return _markdown(title or t, f"**Datadog `{t}` widget not migrated.**\n\n{UNSUPPORTED_WIDGETS[t]}.")
+            return assets.markdown_panel(title or t, f"**Datadog `{t}` widget not migrated.**\n\n{UNSUPPORTED_WIDGETS[t]}.")
         if t == "log_stream":
             return self._log_stream(d, entry)
         if t in ("timeseries", "query_value", "toplist", "query_table", "sunburst", "change", "heatmap",
                  "distribution", "scatterplot", "geomap", "treemap"):
             queries = self._requests(d, entry, t)
             if not queries and entry["status"] == "manual":
-                return _markdown(title or t, "**Not migrated automatically.**\n\n" + "\n".join(f"- {n}" for n in entry["notes"]))
+                return assets.markdown_panel(title or t, "**Not migrated automatically.**\n\n" + "\n".join(f"- {n}" for n in entry["notes"]))
             plugin = self._plugin(t, d, entry)
             if t == "query_value" and plugin["spec"]["calculation"] == "sum" and any(
-                    "/" in q["datadog"].split("where")[0] for q in entry["queries"]):
+                    "/" in q["source"].split("where")[0] for q in entry["queries"]):
                 # a ratio of sums is not the sum of per-interval ratios
                 plugin["spec"]["calculation"] = "mean"
                 entry["notes"].append("ratio over the whole window shown as the mean of per-interval ratios")
@@ -147,7 +126,7 @@ class DashboardConverter:
             return {"kind": "Panel", "spec": {"display": {"name": title}, "plugin": plugin, "queries": queries}}
         entry["status"] = "manual"
         entry["notes"].append(f"widget type `{t}` is not supported by the converter")
-        return _markdown(title or t, f"**Datadog `{t}` widget not migrated.**")
+        return assets.markdown_panel(title or t, f"**Datadog `{t}` widget not migrated.**")
 
     def _plugin(self, t, d, entry):
         if t == "timeseries":
@@ -231,7 +210,7 @@ class DashboardConverter:
         entry["notes"].extend(n for n in ctx.notes if n not in entry["notes"])
         if ctx.status == "manual" or (ctx.status == "approximated" and entry["status"] == "translated"):
             entry["status"] = ctx.status
-        entry["queries"].append({"datadog": original, "promql": pq.expr})
+        entry["queries"].append({"source": original, "promql": pq.expr})
         spec = {"query": pq.expr}
         fmt = alias or dq.series_name_format(pq.groups)
         if fmt:
@@ -252,7 +231,7 @@ class DashboardConverter:
         by = f" by ({', '.join(groups)})" if groups else ""
         expr = f"sum{by} (increase({sel}[$__interval]))"
         entry["notes"].extend(notes)
-        entry["queries"].append({"datadog": f"logs: {(q.get('search') or {}).get('query', '')}", "promql": expr})
+        entry["queries"].append({"source": f"logs: {(q.get('search') or {}).get('query', '')}", "promql": expr})
         spec = {"query": expr}
         if groups:
             spec["seriesNameFormat"] = dq.series_name_format(groups)
@@ -286,7 +265,7 @@ class DashboardConverter:
             key = self.mapping.log_field(c)
             cols.append({"key": key, "label": c.lstrip("@"), "colSize": "min-content"})
         entry["notes"].extend(notes)
-        entry["queries"].append({"datadog": f"logs: {d.get('query', '')}", "promql": f"LogTable filters: {filters}"})
+        entry["queries"].append({"source": f"logs: {d.get('query', '')}", "promql": f"LogTable filters: {filters}"})
         return {"kind": "Panel", "spec": {"display": {"name": d.get("title") or "Logs"}, "plugin": {
             "kind": "LogTable", "spec": {"activeColumns": cols, "filters": filters, "showAttributePreview": True,
                                          "sort": {"sortField": "otel.log.time", "sortDirection": "desc"}}}}}
@@ -306,36 +285,6 @@ class DashboardConverter:
             width, height = max(2, int(lay["width"]) * 2), max(3, int(lay["height"]) * 2)
         x, y = auto.next(width, height)
         return {"content": ref, "x": x, "y": y, "width": width, "height": height}
-
-
-class _AutoLayout:
-    def __init__(self):
-        self.x = self.y = self.row_h = 0
-
-    def next(self, w, h):
-        if self.x + w > P_COLS:
-            self.x, self.y, self.row_h = 0, self.y + self.row_h, 0
-        pos = (self.x, self.y)
-        self.x += w
-        self.row_h = max(self.row_h, h)
-        return pos
-
-
-def _grid(items, title):
-    spec = {"items": items}
-    if title:
-        spec["display"] = {"title": title, "collapse": {"open": True}}
-    return {"kind": "Grid", "spec": spec}
-
-
-def _markdown(title, text):
-    return {"kind": "Panel", "spec": {"display": {"name": title}, "plugin": {"kind": "Markdown", "spec": {"text": text}}}}
-
-
-def _desc(dd):
-    d = (dd.get("description") or "").strip()
-    src = f"Migrated from Datadog dashboard {dd.get('id', '')}."
-    return f"{d} {src}".strip()
 
 
 def _expand(formula, queries):

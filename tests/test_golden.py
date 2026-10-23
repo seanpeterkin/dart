@@ -26,6 +26,7 @@ if ROOT not in sys.path:
 
 from dd2dash0 import cli  # noqa: E402
 from dd2dash0 import env as dd_env  # noqa: E402
+from dd2dash0.core import validate  # noqa: E402
 
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "datadog")
 FIXTURES_MIN = os.path.join(ROOT, "tests", "fixtures", "datadog-minimal")
@@ -49,13 +50,13 @@ def clean_env(**extra):
 
 def run_convert(bundle, out, *flags, dataset="golden", env=None, dash0=None):
     """Run convert in-process with no .env loading, a clean environment and stdout swallowed."""
-    argv = ["convert", "--bundle", bundle, "--out", out] + (["--dataset", dataset] if dataset else []) + list(flags)
+    argv = ["convert", "datadog", "--bundle", bundle, "--out", out] + (["--dataset", dataset] if dataset else []) + list(flags)
     env = clean_env() if env is None else env
     patches = [mock.patch.dict(os.environ, env, clear=True),
                mock.patch.object(cli, "load_env", lambda *a, **k: None),
                mock.patch.object(dd_env, "load_env", lambda *a, **k: None)]
     if dash0 is not None:
-        patches.append(mock.patch.object(cli, "Dash0", dash0))
+        patches.append(mock.patch.object(validate, "Dash0", dash0))
     with contextlib.ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
@@ -107,7 +108,7 @@ def _diff(name, want, got):
 
 
 class FakeDash0:
-    """Stands in for clients.Dash0 under --validate: canned, deterministic answers."""
+    """Stands in for core.dash0.Dash0 under --validate: canned, deterministic answers."""
     SYNTHETICS = {
         "checkout-api-health": ({"location": "de-frankfurt", "statusCode": 200, "duration": 123_600_000,  # rounds to 124 ms, truncates to 123
                                  "passedCriticalAssertions": [{}, {}, {}, {}, {}],
@@ -197,7 +198,7 @@ class GoldenConvertTest(unittest.TestCase):
         for seed in ("0", "1"):
             out = os.path.join(self.tmp, f"seed{seed}")
             env = clean_env(PYTHONHASHSEED=seed, PYTHONPATH=ROOT)
-            subprocess.run([sys.executable, "-W", "ignore", "-c", code, "convert", "--bundle", FIXTURES,
+            subprocess.run([sys.executable, "-W", "ignore", "-c", code, "convert", "datadog", "--bundle", FIXTURES,
                             "--out", out, "--dataset", "golden"],
                            env=env, cwd=self.tmp, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             trees.append(tree(out))

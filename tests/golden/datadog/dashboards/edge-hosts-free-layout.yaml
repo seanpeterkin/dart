@@ -6,7 +6,7 @@ metadata:
     dash0.com/folder-path: /Migrated from Datadog
   labels:
     migrated-from: datadog
-    datadog-dashboard-id: def-222-bbb
+    source-id: def-222-bbb
 spec:
   display:
     name: Edge Hosts (free layout)

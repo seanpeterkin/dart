@@ -1,9 +1,9 @@
 {
+  "source": "datadog",
   "dashboards": [
     {
-      "title": "Minimal",
+      "name": "Minimal",
       "id": "min-000-zzz",
-      "file": "minimal.yaml",
       "widgets": [
         {
           "widget": "Requests",
@@ -13,16 +13,18 @@
           "notes": [],
           "queries": [
             {
-              "datadog": "sum:app.requests{*}",
+              "source": "sum:app.requests{*}",
               "promql": "sum ({otel_metric_name=\"app.requests\"})"
             }
           ],
           "panel_id": "requests"
         }
-      ]
+      ],
+      "notes": [],
+      "file": "minimal.yaml"
     }
   ],
-  "monitors": [],
+  "alerts": [],
   "synthetics": [],
   "channels": {},
   "validation": {}

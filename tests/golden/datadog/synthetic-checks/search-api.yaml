@@ -9,7 +9,7 @@ spec:
     name: Search API
   labels:
     migrated_from: datadog
-    datadog_test_id: aaa-bbb-006
+    source_id: aaa-bbb-006
   notifications:
     channels: []
   plugin:

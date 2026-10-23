@@ -8,10 +8,9 @@ for manual follow-up.
 """
 import re
 
-from .dashboards import slug
+from ...core import assets
+from ...core.promql import to_label
 from .monitors import parse_handles
-
-FOLDER = "/Migrated from Datadog"
 
 # Dash0 public locations: be-brussels, uk-london, de-frankfurt, us-oregon,
 # us-north-virginia, au-melbourne. Exact metro matches first, then nearest region.
@@ -109,11 +108,14 @@ def convert_assertion(a, notes):
 
 
 class SyntheticsConverter:
+    def __init__(self, source):
+        self.source = source
+
     def convert(self, test):
         """-> (doc or None, report entry)"""
         name = test.get("name", "untitled")
         ttype, sub = test.get("type"), test.get("subtype", "http")
-        entry = {"test": name, "id": test.get("public_id"), "type": f"{ttype}/{sub}" if ttype == "api" else ttype,
+        entry = {"name": name, "id": test.get("public_id"), "type": f"{ttype}/{sub}" if ttype == "api" else ttype,
                  "status": "translated", "notes": [], "channels": parse_handles(test.get("message")),
                  "url": (test.get("config") or {}).get("request", {}).get("url")}
         if ttype == "browser":
@@ -190,31 +192,16 @@ class SyntheticsConverter:
                 "dropped" in n or "not supported" in n or "no Dash0 location" in n for n in notes):
             entry["status"] = "approximated"
 
-        labels = {"migrated_from": "datadog", "datadog_test_id": str(test.get("public_id", ""))}
+        labels = {}
         for t in test.get("tags") or []:
             if ":" in t:
                 k, v = t.split(":", 1)
-                labels[re.sub(r"[^A-Za-z0-9_]", "_", k)] = v
-        doc = {
-            "kind": "Dash0SyntheticCheck",
-            "metadata": {"name": slug(name), "annotations": {"dash0.com/folder-path": FOLDER}},
-            "spec": {
-                "enabled": test.get("status", "live") == "live" and not manual and not entry.get("needs_password"),
-                "display": {"name": name},
-                "labels": labels,
-                "notifications": {"channels": []},
-                "plugin": {
-                    "display": {"name": name},
-                    "kind": "http",
-                    "spec": {"request": request,
-                             "assertions": {"criticalAssertions": critical, "degradedAssertions": []}},
-                },
-                "retries": retries,
-                "schedule": {"interval": duration(opts.get("tick_every", 300)),
-                             "locations": locations,
-                             "strategy": "all_locations"},
-            },
-        }
+                labels[to_label(k)] = v
+        doc = assets.synthetic_check(
+            self.source, name, request, critical, interval=duration(opts.get("tick_every", 300)),
+            locations=locations, retries=retries,
+            enabled=test.get("status", "live") == "live" and not manual and not entry.get("needs_password"),
+            labels=labels, source_id=test.get("public_id", ""))
         entry["live"] = test.get("status", "live") == "live" and not manual
         entry["dash0"] = {"interval": doc["spec"]["schedule"]["interval"],
                           "locations": doc["spec"]["schedule"]["locations"], "assertions": len(critical)}

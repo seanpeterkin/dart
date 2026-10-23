@@ -18,5 +18,5 @@ spec:
         dash0-enabled: 'true'
       labels:
         migrated_from: datadog
-        datadog_monitor_id: '1000002'
+        source_id: '1000002'
         team: checkout

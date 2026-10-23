@@ -23,7 +23,7 @@ class SmokeConvertTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = os.path.join(cls.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            cli.main(["convert", "--bundle", FIXTURE, "--out", cls.out, "--dataset", "ci"])
+            cli.main(["convert", "datadog", "--bundle", FIXTURE, "--out", cls.out, "--dataset", "ci"])
         with open(os.path.join(cls.out, "migration-report.json")) as f:
             cls.report = json.load(f)
 
@@ -50,8 +50,8 @@ class SmokeConvertTest(unittest.TestCase):
                     self.assertIsInstance(yaml.safe_load(fh), dict, f)
 
     def test_synthetics_alert_monitor_skipped_and_browser_test_skipped(self):
-        self.assertEqual([m["monitor"] for m in self.report["monitors"]], ["Web p95 latency high", "Web error logs"])
-        status = {s["test"]: s["status"] for s in self.report["synthetics"]}
+        self.assertEqual([m["name"] for m in self.report["alerts"]], ["Web p95 latency high", "Web error logs"])
+        status = {s["name"]: s["status"] for s in self.report["synthetics"]}
         self.assertEqual(status, {"Web health": "translated", "Web login flow": "skipped"})
 
     def test_queries_translate_to_otel_names(self):

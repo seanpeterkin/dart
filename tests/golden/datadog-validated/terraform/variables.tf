@@ -6,7 +6,7 @@ variable "dataset" {
 
 variable "notification_secrets" {
   description = <<-EOT
-    Secrets for the notification channels found in Datadog monitor messages,
+    Secrets for the notification channels found in Datadog alert messages,
     keyed by channel key (see notification_channels.tf). Slack: webhook URL,
     PagerDuty: integration key, Opsgenie: API key, webhook/Teams: URL.
     Channels without a secret are skipped, so `plan` works before you have them.

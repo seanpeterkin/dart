@@ -9,7 +9,7 @@ spec:
     name: Status page
   labels:
     migrated_from: datadog
-    datadog_test_id: aaa-bbb-005
+    source_id: aaa-bbb-005
   notifications:
     channels: []
   plugin:

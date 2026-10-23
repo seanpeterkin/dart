@@ -6,7 +6,7 @@ metadata:
     dash0.com/folder-path: /Migrated from Datadog
   labels:
     migrated-from: datadog
-    datadog-dashboard-id: abc-111-aaa
+    source-id: abc-111-aaa
 spec:
   display:
     name: Checkout Service Overview

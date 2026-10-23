@@ -9,11 +9,13 @@ from contextlib import redirect_stdout
 import yaml
 
 from dd2dash0 import cli
-from dd2dash0.dashboards import DashboardConverter
-from dd2dash0.mapping import Mapping
-from dd2dash0.monitors import MonitorConverter, plain_name
+from dd2dash0.sources.datadog.dashboards import DashboardConverter
+from dd2dash0.sources.datadog.mapping import Mapping
+from dd2dash0.sources.datadog import SOURCE
+from dd2dash0.sources.datadog.monitors import MonitorConverter, plain_name
 
 M = Mapping()
+DATADOG = SOURCE.info
 
 
 def _mon(i, name, query, typ="metric alert"):
@@ -28,7 +30,7 @@ class TemplatedMonitorNameTest(unittest.TestCase):
         self.assertEqual(plain_name("{{#is_alert}}Down{{/is_alert}}"), "Down")
 
     def test_rule_name_is_plain_and_summary_is_templated(self):
-        doc, _ = MonitorConverter(M, {}).convert(
+        doc, _ = MonitorConverter(M, {}, DATADOG).convert(
             _mon(1, "High CPU on {{host.name}}", "avg(last_5m):avg:system.cpu.user{*} by {host} > 90"))
         rule = doc["spec"]["groups"][0]["rules"][0]
         self.assertEqual(rule["alert"], "High CPU on host")
@@ -38,7 +40,7 @@ class TemplatedMonitorNameTest(unittest.TestCase):
 
 class LogMeasureTest(unittest.TestCase):
     def test_log_measure_monitor_creates_no_rule(self):
-        doc, entry = MonitorConverter(M, {}).convert(_mon(
+        doc, entry = MonitorConverter(M, {}, DATADOG).convert(_mon(
             2, "Payment duration", 'logs("service:payment").index("*").rollup("avg", "@duration").last("5m") > 2',
             "log alert"))
         self.assertIsNone(doc)
@@ -51,7 +53,7 @@ class LogMeasureTest(unittest.TestCase):
                 "data_source": "logs", "name": "q", "indexes": ["*"], "search": {"query": "service:payment"},
                 "compute": {"aggregation": "avg", "metric": "@duration"}}],
                 "formulas": [{"formula": "q"}], "response_format": "timeseries"}]}}]}
-        doc, widgets = DashboardConverter(M, {}).convert(dd)
+        doc, widgets = DashboardConverter(M, {}, DATADOG).convert(dd)
         panel = next(iter(doc["spec"]["panels"].values()))
         self.assertEqual(panel["spec"]["plugin"]["kind"], "Markdown")
         self.assertNotIn("queries", panel["spec"])
@@ -84,7 +86,7 @@ class NameCollisionTest(unittest.TestCase):
                 json.dump({"id": did, "title": "Overview", "layout_type": "ordered", "widgets": []}, f)
         cls.out = os.path.join(cls.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            cli.main(["convert", "--bundle", b, "--out", cls.out])
+            cli.main(["convert", "datadog", "--bundle", b, "--out", cls.out])
 
     @classmethod
     def tearDownClass(cls):

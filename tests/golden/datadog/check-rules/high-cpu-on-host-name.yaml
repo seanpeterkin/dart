@@ -23,6 +23,6 @@ spec:
         dash0-threshold-degraded: '80'
       labels:
         migrated_from: datadog
-        datadog_monitor_id: '1000001'
+        source_id: '1000001'
         env: prod
         team: checkout

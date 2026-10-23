@@ -6,7 +6,7 @@ metadata:
     dash0.com/folder-path: /Migrated from Datadog
   labels:
     migrated-from: datadog
-    datadog-dashboard-id: min-000-zzz
+    source-id: min-000-zzz
 spec:
   display:
     name: Minimal

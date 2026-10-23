@@ -16,6 +16,8 @@ import re
 
 import yaml
 
+from ...core.promql import to_label  # noqa: F401  (re-exported for this source's modules)
+
 DEFAULTS = {
     # DD tag -> OTel attribute key
     "tags": {
@@ -94,11 +96,6 @@ DEFAULTS = {
         "debug": "DEBUG", "trace": "TRACE",
     },
 }
-
-
-def to_label(attr):
-    """OTel attribute key -> Dash0 PromQL label name."""
-    return re.sub(r"[^A-Za-z0-9_]", "_", attr)
 
 
 def _merge(a, b):

@@ -10,7 +10,7 @@ Migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboar
 git clone https://github.com/seanpeterkin/migration-tool.git && cd migration-tool
 pip3 install -r requirements.txt
 cp .env.example .env        # fill in Datadog and Dash0 credentials
-./dd2dash0.sh migrate --out dash0 --monitor-tags team:payments --validate
+./dd2dash0.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
 cd dash0/terraform && terraform init && terraform plan
 ```
 
@@ -33,7 +33,26 @@ cd dash0/terraform && terraform init && terraform plan
 | `migrate` | `export` + `convert` in one run |
 | `compare` | Evaluate each monitor and synthetic test in Datadog and Dash0 and print both results |
 
-Run `./dd2dash0.sh <command> --help` for all flags.
+Each command takes the source tool to migrate from (`datadog` today). Run `./dd2dash0.sh <command> <source> --help` for all flags.
+
+## How it is organised
+
+The tool has two halves: a **source** reads one tool's assets, and a shared **writer** turns them into Dash0.
+
+| Path | What it holds |
+| --- | --- |
+| `dd2dash0/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog` today |
+| `dd2dash0/core/assets.py` | Builders for Dash0 dashboards, check rules and synthetic checks, including Dash0's rules (folder paths, evaluation intervals, rules created disabled when they need review) |
+| `dd2dash0/core/logs.py`, `core/promql.py` | Log filters and PromQL escaping shared by every source |
+| `dd2dash0/core/writer.py` | Writes YAML with unique names, the Terraform module and the migration report, and runs `--validate` |
+| `dd2dash0/cli.py` | `migrate`, `export`, `convert`, `compare`, each followed by the source |
+
+### Adding a source
+
+1. Create `dd2dash0/sources/<name>/__init__.py` with a `Source` subclass (see `sources/base.py`) and `SOURCE = YourSource()`.
+2. Implement `export` (download into a bundle directory) and `convert` (read the bundle, return a `ConvertResult` of Dash0 documents built with `core.assets`). `compare` is optional.
+3. Register it in `dd2dash0/sources/__init__.py`. The CLI picks it up as `migrate <name>`, `export <name>` and so on.
+4. Add fixtures under `tests/fixtures/<name>/` and a golden test like `tests/test_golden.py`.
 
 ## Development
 

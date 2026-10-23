@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from ...core.promql import quote, wildcard_regex
 from .mapping import Mapping
 
 # ---------------------------------------------------------------------------
@@ -277,16 +278,9 @@ class PQ:
     scalar: bool = False
 
 
-_SEL_ESC = re.compile(r'(["\\])')
-
-
-def _q(v):
-    return '"' + _SEL_ESC.sub(r"\\\1", v) + '"'
-
-
-def _wild(v):
-    """DD wildcard values -> RE2 regex (only escape what RE2 treats as special)."""
-    return re.sub(r"([.+()\[\]{}|^$\\])", r"\\\1", v).replace("*", ".*").replace("?", ".")
+# Shared with every source: PromQL string quoting and wildcard -> RE2 regex.
+_q = quote
+_wild = wildcard_regex
 
 
 def translate_filter(f, ctx, metric_kind="otel"):
