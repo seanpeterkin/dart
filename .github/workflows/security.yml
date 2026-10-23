@@ -17,9 +17,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Run the gitleaks CLI from its pinned image instead of gitleaks-action: the action calls
+      # the pull-requests API (403 with read-only contents permission) and needs a license for orgs.
+      - name: gitleaks
+        run: >
+          docker run --rm -v "${{ github.workspace }}:/repo" zricethezav/gitleaks:v8.21.2
+          git /repo --no-banner --redact --verbose
 
   sast:
     name: Static analysis (bandit)
