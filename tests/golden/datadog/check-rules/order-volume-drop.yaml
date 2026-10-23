@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: order-volume-drop
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: Order volume drop
+      expr: 100 * ((avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m])) < $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Order volume drop
+        description: Orders dropped by {{ $value | printf "%.2f" }}%
+        dash0-threshold-critical: '-50'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000005'

@@ -1,0 +1,47 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: minimal
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+  labels:
+    migrated-from: datadog
+    datadog-dashboard-id: min-000-zzz
+spec:
+  display:
+    name: Minimal
+    description: Migrated from Datadog dashboard min-000-zzz.
+  duration: 1h
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/requests'
+        x: 0
+        y: 0
+        width: 12
+        height: 8
+  panels:
+    requests:
+      kind: Panel
+      spec:
+        display:
+          name: Requests
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum ({otel_metric_name="app.requests"})

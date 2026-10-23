@@ -1,0 +1,44 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: search-api
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+spec:
+  enabled: true
+  display:
+    name: Search API
+  labels:
+    migrated_from: datadog
+    datadog_test_id: aaa-bbb-006
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Search API
+    kind: http
+    spec:
+      request:
+        method: get
+        url: https://search.example.com/v1/search?q=ping
+        headers: []
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: status_code
+          spec:
+            operator: is
+            value: '200'
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 10m
+    locations:
+    - us-oregon
+    strategy: all_locations

@@ -1,0 +1,15 @@
+{
+  "public_id": "aaa-bbb-006",
+  "name": "Search API",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": ["aws:us-west-2"],
+  "message": "",
+  "config": {
+    "request": {"method": "GET", "url": "https://search.example.com/v1/search?q=ping"},
+    "assertions": [{"type": "statusCode", "operator": "is", "target": 200}]
+  },
+  "options": {"tick_every": 600}
+}

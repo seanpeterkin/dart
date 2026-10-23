@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-error-logs
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: Checkout error logs
+      expr: sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Checkout error logs
+        description: Too many errors in {{ $labels.service_name }}
+        dash0-threshold-critical: '100'
+        dash0-enabled: 'true'
+        dash0-threshold-degraded: '50'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000003'

@@ -1,0 +1,197 @@
+{
+  "id": "abc-111-aaa",
+  "title": "Checkout Service Overview",
+  "description": "Synthetic golden-test fixture: ordered layout.",
+  "layout_type": "ordered",
+  "template_variables": [
+    {"name": "env", "prefix": "env", "default": "prod"},
+    {"name": "service", "prefix": "service", "defaults": ["*"]}
+  ],
+  "widgets": [
+    {
+      "id": 1,
+      "definition": {
+        "type": "timeseries",
+        "title": "Host CPU and load",
+        "requests": [
+          {"q": "avg:system.cpu.user{$env} by {host}, avg:system.load.1{$env}", "display_type": "bars"}
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "definition": {
+        "type": "query_value",
+        "title": "Order conversion %",
+        "precision": 1,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {"data_source": "metrics", "name": "a", "query": "sum:checkout.orders.count{$env}.as_count()", "aggregator": "sum"},
+              {"data_source": "metrics", "name": "b", "query": "sum:checkout.requests.count{$env}.as_count()", "aggregator": "sum"}
+            ],
+            "formulas": [{"formula": "100 * a / b"}]
+          }
+        ]
+      },
+      "layout": {"x": 0, "y": 0, "width": 3, "height": 2}
+    },
+    {
+      "id": 3,
+      "definition": {
+        "type": "toplist",
+        "title": "Top endpoints by hits",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {"data_source": "metrics", "name": "q", "query": "sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()", "aggregator": "sum"}
+            ],
+            "formulas": [{"formula": "top(q, 10, 'mean', 'desc')", "alias": "hits"}]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "definition": {
+        "type": "query_table",
+        "title": "p95 latency by service",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {"data_source": "metrics", "name": "lat", "query": "p95:trace.http.server.request{$service,env:prod} by {service}", "aggregator": "avg"},
+              {"data_source": "metrics", "name": "lat_lw", "query": "p95:trace.http.server.request{$service,env:prod} by {service}", "aggregator": "avg"}
+            ],
+            "formulas": [{"formula": "lat"}, {"formula": "week_before(lat_lw)", "alias": "last week"}]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "definition": {
+        "type": "heatmap",
+        "title": "Request duration",
+        "requests": [
+          {
+            "queries": [
+              {"data_source": "metrics", "name": "d", "query": "avg:checkout.request.duration{$env}"}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "definition": {
+        "type": "note",
+        "content": "## Runbook\nSee https://runbooks.example.com/checkout",
+        "background_color": "yellow"
+      }
+    },
+    {
+      "id": 7,
+      "definition": {
+        "type": "group",
+        "title": "Logs",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 71,
+            "definition": {
+              "type": "timeseries",
+              "title": "Error logs by service",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "logs",
+                      "name": "errs",
+                      "compute": {"aggregation": "count"},
+                      "search": {"query": "status:error env:$env.value -\"health check\""},
+                      "group_by": [{"facet": "service", "limit": 10}],
+                      "indexes": ["*"]
+                    }
+                  ],
+                  "formulas": [{"formula": "errs"}],
+                  "display_type": "line"
+                }
+              ]
+            }
+          },
+          {
+            "id": 72,
+            "definition": {
+              "type": "query_value",
+              "title": "Avg payment duration (logs)",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "data_source": "logs",
+                      "name": "pd",
+                      "compute": {"aggregation": "avg", "metric": "@duration"},
+                      "search": {"query": "service:payments"},
+                      "indexes": ["*"]
+                    }
+                  ],
+                  "formulas": [{"formula": "pd"}]
+                }
+              ]
+            }
+          },
+          {
+            "id": 73,
+            "definition": {
+              "type": "log_stream",
+              "title": "Checkout errors",
+              "query": "service:checkout (status:error OR status:warn) @http.status_code:5* \"timeout\"",
+              "columns": ["host", "service", "@http.url"],
+              "indexes": []
+            },
+            "layout": {"x": 0, "y": 4, "width": 12, "height": 5}
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "definition": {"type": "hostmap", "title": "Fleet", "requests": {"fill": {"q": "avg:system.cpu.user{*} by {host}"}}}
+    },
+    {
+      "id": 9,
+      "definition": {"type": "slo", "title": "Checkout SLO", "slo_id": "fake-slo-0001"}
+    },
+    {
+      "id": 10,
+      "definition": {
+        "type": "timeseries",
+        "title": "Checkout errors",
+        "requests": [{"q": "avg:checkout.latency{env:prod} ** 2"}]
+      }
+    },
+    {
+      "id": 11,
+      "definition": {
+        "type": "timeseries",
+        "title": "RUM page views",
+        "requests": [
+          {
+            "queries": [
+              {"data_source": "rum", "name": "pv", "compute": {"aggregation": "count"}, "search": {"query": "@type:view"}}
+            ],
+            "formulas": [{"formula": "pv"}]
+          }
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "definition": {"type": "split_graph", "title": "Split by host", "source_widget_definition": {"type": "timeseries"}}
+    }
+  ]
+}

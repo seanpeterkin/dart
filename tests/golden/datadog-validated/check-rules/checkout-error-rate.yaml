@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-error-rate
+spec:
+  groups:
+  - name: datadog
+    interval: 5m0s
+    rules:
+    - alert: Checkout error rate
+      expr: (sum (increase({otel_metric_name="checkout.errors.count", deployment_environment_name="prod"}[4h]))) / (sum (increase({otel_metric_name="checkout.requests.count", deployment_environment_name="prod"}[4h]))) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Checkout error rate
+        description: Error rate is {{ $value | printf "%.2f" }}.
+        dash0-threshold-critical: '0.05'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000002'
+        team: checkout

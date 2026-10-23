@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-latency-anomaly
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: Checkout latency anomaly
+      expr: avg_over_time((avg ({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}))[15m:1m]) >= $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Checkout latency anomaly
+        description: '[MIGRATION: needs review, created disabled] `anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human | Anomalous queue depth'
+        dash0-threshold-critical: '1'
+        dash0-enabled: 'false'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000006'

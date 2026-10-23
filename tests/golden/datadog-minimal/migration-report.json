@@ -1,0 +1,29 @@
+{
+  "dashboards": [
+    {
+      "title": "Minimal",
+      "id": "min-000-zzz",
+      "file": "minimal.yaml",
+      "widgets": [
+        {
+          "widget": "Requests",
+          "type": "timeseries",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "sum:app.requests{*}",
+              "promql": "sum ({otel_metric_name=\"app.requests\"})"
+            }
+          ],
+          "panel_id": "requests"
+        }
+      ]
+    }
+  ],
+  "monitors": [],
+  "synthetics": [],
+  "channels": {},
+  "validation": {}
+}

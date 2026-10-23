@@ -1,0 +1,22 @@
+{
+  "public_id": "aaa-bbb-002",
+  "name": "Orders API with token",
+  "type": "api",
+  "subtype": "http",
+  "status": "paused",
+  "tags": ["team:orders"],
+  "locations": ["gcp:europe-west2", "azure:westeurope"],
+  "message": "",
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://orders.example.com/v1/orders?limit=1",
+      "headers": {"Authorization": "Bearer {{ GLOBAL_ORDERS_TOKEN }}"}
+    },
+    "assertions": [
+      {"type": "statusCode", "operator": "lessThan", "target": 400},
+      {"type": "responseTime", "operator": "moreThanOrEqual", "target": 5}
+    ]
+  },
+  "options": {"tick_every": 3600}
+}

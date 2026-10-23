@@ -1,0 +1,771 @@
+{
+  "dashboards": [
+    {
+      "title": "Checkout Service Overview",
+      "id": "abc-111-aaa",
+      "file": "checkout-service-overview.yaml",
+      "widgets": [
+        {
+          "widget": "Host CPU and load",
+          "type": "timeseries",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "avg:system.cpu.user{$env} by {host}",
+              "promql": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env})",
+              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})"
+            },
+            {
+              "datadog": "avg:system.load.1{$env}",
+              "promql": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", $env})",
+              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})"
+            }
+          ],
+          "panel_id": "host-cpu-and-load"
+        },
+        {
+          "widget": "Order conversion %",
+          "type": "query_value",
+          "group": null,
+          "status": "approximated",
+          "notes": [
+            "ratio over the whole window shown as the mean of per-interval ratios"
+          ],
+          "queries": [
+            {
+              "datadog": "100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()",
+              "promql": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", $env}[$__interval])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", $env}[$__interval])))",
+              "validate": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))"
+            }
+          ],
+          "panel_id": "order-conversion"
+        },
+        {
+          "widget": "Top endpoints by hits",
+          "type": "toplist",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()",
+              "promql": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\", $env}[$__interval])))",
+              "validate": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))"
+            }
+          ],
+          "panel_id": "top-endpoints-by-hits"
+        },
+        {
+          "widget": "p95 latency by service",
+          "type": "query_table",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "lat  where lat = p95:trace.http.server.request{$service,env:prod} by {service}",
+              "promql": "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", $service, deployment_environment_name=\"prod\"}[$__interval])))",
+              "validate": "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))"
+            },
+            {
+              "datadog": "week_before(lat_lw)  where lat = p95:trace.http.server.request{$service,env:prod} by {service}; lat_lw = p95:trace.http.server.request{$service,env:prod} by {service}",
+              "promql": "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", $service, deployment_environment_name=\"prod\"}[$__interval] offset 1w)))",
+              "validate": "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m] offset 1w)))"
+            }
+          ],
+          "panel_id": "p95-latency-by-service"
+        },
+        {
+          "widget": "Request duration",
+          "type": "heatmap",
+          "group": null,
+          "status": "approximated",
+          "notes": [
+            "heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query)"
+          ],
+          "queries": [
+            {
+              "datadog": "d  where d = avg:checkout.request.duration{$env}",
+              "promql": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", $env}[$__interval])))",
+              "validate": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))"
+            }
+          ],
+          "panel_id": "request-duration"
+        },
+        {
+          "widget": "Note",
+          "type": "note",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [],
+          "panel_id": "note"
+        },
+        {
+          "widget": "Error logs by service",
+          "type": "timeseries",
+          "group": "Logs",
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "logs: status:error env:$env.value -\"health check\"",
+              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", $env}[$__interval]))",
+              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))"
+            }
+          ],
+          "panel_id": "error-logs-by-service"
+        },
+        {
+          "widget": "Avg payment duration (logs)",
+          "type": "query_value",
+          "group": "Logs",
+          "status": "manual",
+          "notes": [
+            "log `avg` over a measure has no Dash0 query equivalent; create a log-derived metric (signal to metrics) and chart that"
+          ],
+          "queries": [],
+          "panel_id": "avg-payment-duration-logs"
+        },
+        {
+          "widget": "Checkout errors",
+          "type": "log_stream",
+          "group": "Logs",
+          "status": "translated",
+          "notes": [
+            "full-text search \"timeout\" kept as a body `contains` filter"
+          ],
+          "queries": [
+            {
+              "datadog": "logs: service:checkout (status:error OR status:warn) @http.status_code:5* \"timeout\"",
+              "promql": "LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]"
+            }
+          ],
+          "panel_id": "checkout-errors"
+        },
+        {
+          "widget": "Fleet",
+          "type": "hostmap",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "Host maps have no Dash0 panel; use the Dash0 Infrastructure view (Resources) instead"
+          ],
+          "queries": [],
+          "panel_id": "fleet"
+        },
+        {
+          "widget": "Checkout SLO",
+          "type": "slo",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "SLO widgets need the SLO itself migrated first (dash0_slo resource)"
+          ],
+          "queries": [],
+          "panel_id": "checkout-slo"
+        },
+        {
+          "widget": "Checkout errors",
+          "type": "timeseries",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "query not parseable: cannot parse at '* 2'"
+          ],
+          "queries": [],
+          "panel_id": "checkout-errors-2"
+        },
+        {
+          "widget": "RUM page views",
+          "type": "timeseries",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "`rum` data source not supported"
+          ],
+          "queries": [],
+          "panel_id": "rum-page-views"
+        },
+        {
+          "widget": "Split by host",
+          "type": "split_graph",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "widget type `split_graph` is not supported by the converter"
+          ],
+          "queries": [],
+          "panel_id": "split-by-host"
+        }
+      ]
+    },
+    {
+      "title": "Edge Hosts (free layout)",
+      "id": "def-222-bbb",
+      "file": "edge-hosts-free-layout.yaml",
+      "widgets": [
+        {
+          "widget": "Usable memory %",
+          "type": "timeseries",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}",
+              "promql": "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))",
+              "validate": "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))"
+            }
+          ],
+          "panel_id": "usable-memory"
+        },
+        {
+          "widget": "Network in (bytes/s)",
+          "type": "timeseries",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}",
+              "promql": "sum by (host_name) (rate({otel_metric_name=\"system.network.io\", system_network_direction=\"receive\", k8s_cluster_name=~\"(?i)edge-1\", host_name!~\"canary-.*\"}[$__interval]))",
+              "validate": "sum by (host_name) (rate({otel_metric_name=\"system.network.io\", system_network_direction=\"receive\", k8s_cluster_name=~\"(?i)edge-1\", host_name!~\"canary-.*\"}[5m]))"
+            }
+          ],
+          "panel_id": "network-in-bytes-s"
+        },
+        {
+          "widget": "Error ratio",
+          "type": "query_value",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [
+            {
+              "datadog": "e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()",
+              "promql": "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[$__interval]))) / on() group_left (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[$__interval])))",
+              "validate": "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m]))) / on() group_left (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))"
+            }
+          ],
+          "panel_id": "error-ratio"
+        },
+        {
+          "widget": "Queue depth change",
+          "type": "change",
+          "group": null,
+          "status": "approximated",
+          "notes": [
+            "change widget shown as a table of current values"
+          ],
+          "queries": [
+            {
+              "datadog": "avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)",
+              "promql": "avg by (k8s_namespace_name) (max_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[60s]))",
+              "validate": "avg by (k8s_namespace_name) (max_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[60s]))"
+            }
+          ],
+          "panel_id": "queue-depth-change"
+        },
+        {
+          "widget": "Free Text",
+          "type": "free_text",
+          "group": null,
+          "status": "translated",
+          "notes": [],
+          "queries": [],
+          "panel_id": "free-text"
+        },
+        {
+          "widget": "Iframe",
+          "type": "iframe",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "iframes are not supported in Dash0 dashboards"
+          ],
+          "queries": [],
+          "panel_id": "iframe"
+        },
+        {
+          "widget": "Image",
+          "type": "image",
+          "group": null,
+          "status": "manual",
+          "notes": [
+            "images are not supported in Dash0 dashboards"
+          ],
+          "queries": [],
+          "panel_id": "image"
+        }
+      ]
+    }
+  ],
+  "monitors": [
+    {
+      "monitor": "High CPU on {{host.name}}",
+      "id": 1000001,
+      "type": "metric alert",
+      "query": "avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90",
+      "status": "translated",
+      "notes": [
+        "option `notify_no_data=True` not carried over; review in Dash0",
+        "option `renotify_interval=30` not carried over; review in Dash0"
+      ],
+      "promql": "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m]) > $__threshold",
+      "channels": [
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        },
+        {
+          "handle": "@pagerduty-checkout-oncall",
+          "type": "pagerduty",
+          "target": "checkout-oncall"
+        }
+      ],
+      "file": "high-cpu-on-host-name.yaml",
+      "promql_validate": "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m])"
+    },
+    {
+      "monitor": "Checkout error rate",
+      "id": 1000002,
+      "type": "query alert",
+      "query": "sum(last_4h):sum:checkout.errors.count{env:prod}.as_count() / sum:checkout.requests.count{env:prod}.as_count() > 0.05",
+      "status": "translated",
+      "notes": [
+        "evaluation interval raised to 5m (Dash0 requires it for windows over 70m)"
+      ],
+      "promql": "(sum (increase({otel_metric_name=\"checkout.errors.count\", deployment_environment_name=\"prod\"}[4h]))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[4h]))) > $__threshold",
+      "channels": [
+        {
+          "handle": "@oncall@example.com",
+          "type": "email_v2",
+          "target": "oncall@example.com"
+        },
+        {
+          "handle": "@opsgenie-payments",
+          "type": "opsgenie",
+          "target": "payments"
+        },
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        }
+      ],
+      "file": "checkout-error-rate.yaml",
+      "promql_validate": "(sum (increase({otel_metric_name=\"checkout.errors.count\", deployment_environment_name=\"prod\"}[4h]))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[4h])))"
+    },
+    {
+      "monitor": "Checkout error logs",
+      "id": 1000003,
+      "type": "log alert",
+      "query": "logs(\"service:checkout status:error -\\\"health check\\\"\").index(\"*\").rollup(\"count\").by(\"service\").last(\"15m\") > 100",
+      "status": "translated",
+      "notes": [],
+      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[15m])) > $__threshold",
+      "channels": [
+        {
+          "handle": "@webhook-incident-bot",
+          "type": "webhook",
+          "target": "incident-bot"
+        }
+      ],
+      "file": "checkout-error-logs.yaml",
+      "promql_validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[15m]))"
+    },
+    {
+      "monitor": "Checkout p95 latency",
+      "id": 1000004,
+      "type": "query alert",
+      "query": "percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5",
+      "status": "translated",
+      "notes": [],
+      "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
+      "channels": [
+        {
+          "handle": "@teams-checkout-channel",
+          "type": "teams",
+          "target": "checkout-channel"
+        }
+      ],
+      "file": "checkout-p95-latency.yaml",
+      "promql_validate": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))"
+    },
+    {
+      "monitor": "Order volume drop",
+      "id": 1000005,
+      "type": "query alert",
+      "query": "pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50",
+      "status": "translated",
+      "notes": [],
+      "promql": "100 * ((avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m])) < $__threshold",
+      "channels": [
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        }
+      ],
+      "file": "order-volume-drop.yaml",
+      "promql_validate": "100 * ((avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m]))"
+    },
+    {
+      "monitor": "Checkout latency anomaly",
+      "id": 1000006,
+      "type": "query alert",
+      "query": "avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1",
+      "status": "manual",
+      "notes": [
+        "`anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human"
+      ],
+      "promql": "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m]) >= $__threshold",
+      "channels": [],
+      "file": "checkout-latency-anomaly.yaml",
+      "promql_validate": "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m])"
+    },
+    {
+      "monitor": "Payment duration (log measure)",
+      "id": 1000007,
+      "type": "log alert",
+      "query": "logs(\"service:payments\").index(\"*\").rollup(\"avg\", \"@duration\").last(\"5m\") > 2000",
+      "status": "manual",
+      "notes": [
+        "log `avg` over a measure has no Dash0 query equivalent; no rule created. Create a log-derived metric (signal to metrics) and alert on that"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "monitor": "Unparseable monitor",
+      "id": 1000008,
+      "type": "query alert",
+      "query": "avg(last_5m):avg:checkout.latency{env:prod} ** 2 > 1",
+      "status": "manual",
+      "notes": [
+        "query not parseable: cannot parse at '* 2'"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "monitor": "Checkout composite",
+      "id": 1000009,
+      "type": "composite",
+      "query": "1000001 && 1000002",
+      "status": "manual",
+      "notes": [
+        "composite monitors combine other monitors; recreate as one PromQL expression with `and`/`or`"
+      ],
+      "promql": null,
+      "channels": [
+        {
+          "handle": "@pagerduty-checkout-oncall",
+          "type": "pagerduty",
+          "target": "checkout-oncall"
+        }
+      ]
+    },
+    {
+      "monitor": "Checkout log volume (dashboard range)",
+      "id": 1000011,
+      "type": "log alert",
+      "query": "logs(\"service:checkout\").index(\"*\").rollup(\"count\").last(\"$__range\") > 5",
+      "status": "translated",
+      "notes": [],
+      "promql": "sum (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\"}[$__range])) > $__threshold",
+      "channels": [],
+      "file": "checkout-log-volume-dashboard-range.yaml",
+      "promql_validate": "sum (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\"}[1h]))"
+    }
+  ],
+  "synthetics": [
+    {
+      "test": "Checkout API health",
+      "id": "aaa-bbb-001",
+      "type": "api/http",
+      "status": "approximated",
+      "notes": [
+        "basic-auth password is not exported; the check stays disabled until the password is set in the Terraform variable `synthetic_check_passwords` (or in the YAML before `dash0 apply`)",
+        "assertion `header isInMoreDaysThan` has no Dash0 equivalent and was dropped",
+        "Datadog alerted only when 2 locations failed; Dash0 evaluates each location",
+        "`min_failure_duration` not carried over; use retries instead",
+        "Datadog notification text is not carried over; Dash0 generates its own synthetic alert text",
+        "`aws:ap-northeast-1` has no Dash0 location in the same metro; using `au-melbourne` (Asia Pacific)",
+        "private location `pl:private-fake-0001` needs a Dash0 private location; not mapped"
+      ],
+      "channels": [
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        }
+      ],
+      "url": "https://api.example.com/checkout/health",
+      "needs_password": true,
+      "live": true,
+      "dash0": {
+        "interval": "1m",
+        "locations": [
+          "us-north-virginia",
+          "de-frankfurt",
+          "au-melbourne"
+        ],
+        "assertions": 5
+      },
+      "file": "checkout-api-health.yaml",
+      "validation": {
+        "result": "passed",
+        "location": "de-frankfurt",
+        "status_code": 200,
+        "duration_ms": 124,
+        "passed": 5,
+        "failed": [],
+        "error": null
+      }
+    },
+    {
+      "test": "Orders API with token",
+      "id": "aaa-bbb-002",
+      "type": "api/http",
+      "status": "manual",
+      "notes": [
+        "uses Datadog global variables (e.g. `{{ GLOBAL_ORDERS_TOKEN }}`); replace with real values",
+        "`azure:westeurope` has no Dash0 location in the same metro; using `be-brussels` (Western Europe)"
+      ],
+      "channels": [],
+      "url": "https://orders.example.com/v1/orders?limit=1",
+      "live": false,
+      "dash0": {
+        "interval": "1h",
+        "locations": [
+          "uk-london",
+          "be-brussels"
+        ],
+        "assertions": 2
+      },
+      "file": "orders-api-with-token.yaml",
+      "validation": {
+        "result": "error",
+        "error": "HTTP 400: invalid synthetic check definition"
+      }
+    },
+    {
+      "test": "Checkout browser flow",
+      "id": "aaa-bbb-003",
+      "type": "browser",
+      "status": "skipped",
+      "notes": [
+        "browser tests are not supported by Dash0 synthetic checks yet; skipped"
+      ],
+      "channels": [
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        }
+      ],
+      "url": "https://shop.example.com/"
+    },
+    {
+      "test": "Shop TLS certificate",
+      "id": "aaa-bbb-004",
+      "type": "api/ssl",
+      "status": "manual",
+      "notes": [
+        "`api/ssl` tests are not supported; Dash0 synthetic checks run HTTP requests"
+      ],
+      "channels": [],
+      "url": null
+    },
+    {
+      "test": "Status page",
+      "id": "aaa-bbb-005",
+      "type": "api/http",
+      "status": "translated",
+      "notes": [],
+      "channels": [],
+      "url": "https://status.example.com/",
+      "live": true,
+      "dash0": {
+        "interval": "5m",
+        "locations": [
+          "uk-london"
+        ],
+        "assertions": 1
+      },
+      "file": "status-page.yaml",
+      "validation": {
+        "result": "failed",
+        "location": "uk-london",
+        "status_code": 503,
+        "duration_ms": 87,
+        "passed": 0,
+        "failed": [
+          "status code 503 is not 200"
+        ],
+        "error": null
+      }
+    },
+    {
+      "test": "Search API",
+      "id": "aaa-bbb-006",
+      "type": "api/http",
+      "status": "translated",
+      "notes": [],
+      "channels": [],
+      "url": "https://search.example.com/v1/search?q=ping",
+      "live": true,
+      "dash0": {
+        "interval": "10m",
+        "locations": [
+          "us-oregon"
+        ],
+        "assertions": 1
+      },
+      "file": "search-api.yaml",
+      "validation": {
+        "result": "failed",
+        "location": "us-oregon",
+        "status_code": null,
+        "duration_ms": 0,
+        "passed": 0,
+        "failed": [],
+        "error": "request timed out"
+      }
+    }
+  ],
+  "channels": {
+    "slack_ops_alerts": {
+      "handle": "@slack-ops-alerts",
+      "type": "slack",
+      "target": "ops-alerts"
+    },
+    "pagerduty_checkout_oncall": {
+      "handle": "@pagerduty-checkout-oncall",
+      "type": "pagerduty",
+      "target": "checkout-oncall"
+    },
+    "oncall_example_com": {
+      "handle": "@oncall@example.com",
+      "type": "email_v2",
+      "target": "oncall@example.com"
+    },
+    "opsgenie_payments": {
+      "handle": "@opsgenie-payments",
+      "type": "opsgenie",
+      "target": "payments"
+    },
+    "webhook_incident_bot": {
+      "handle": "@webhook-incident-bot",
+      "type": "webhook",
+      "target": "incident-bot"
+    },
+    "teams_checkout_channel": {
+      "handle": "@teams-checkout-channel",
+      "type": "teams",
+      "target": "checkout-channel"
+    }
+  },
+  "validation": {
+    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m] offset 1w)))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "sum by (host_name) (rate({otel_metric_name=\"system.network.io\", system_network_direction=\"receive\", k8s_cluster_name=~\"(?i)edge-1\", host_name!~\"canary-.*\"}[5m]))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m]))) / on() group_left (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "avg by (k8s_namespace_name) (max_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[60s]))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m])": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "(sum (increase({otel_metric_name=\"checkout.errors.count\", deployment_environment_name=\"prod\"}[4h]))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[4h])))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[15m]))": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "100 * ((avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[1m] offset 1h)))[5m:1m]))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m])": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "sum (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\"}[1h]))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    }
+  }
+}

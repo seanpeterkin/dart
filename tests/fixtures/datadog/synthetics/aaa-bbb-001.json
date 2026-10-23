@@ -1,0 +1,35 @@
+{
+  "public_id": "aaa-bbb-001",
+  "name": "Checkout API health",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": ["env:prod", "team:checkout"],
+  "locations": ["aws:us-east-1", "aws:eu-central-1", "aws:ap-northeast-1", "gcp:us-east4", "pl:private-fake-0001"],
+  "message": "Checkout API is down @slack-ops-alerts",
+  "config": {
+    "request": {
+      "method": "POST",
+      "url": "https://api.example.com/checkout/health",
+      "headers": {"Content-Type": "application/json", "X-Probe": "datadog"},
+      "body": "{\"ping\": true}",
+      "bodyType": "application/json",
+      "basicAuth": {"username": "probe", "password": "not-a-real-secret"}
+    },
+    "assertions": [
+      {"type": "statusCode", "operator": "is", "target": 200},
+      {"type": "responseTime", "operator": "lessThan", "target": 1000},
+      {"type": "header", "operator": "contains", "property": "content-type", "target": "json"},
+      {"type": "body", "operator": "validatesJSONPath", "target": {"jsonPath": "status", "operator": "is", "targetValue": "ok"}},
+      {"type": "body", "operator": "doesNotContain", "target": "error"},
+      {"type": "header", "operator": "isInMoreDaysThan", "property": "expires", "target": 7}
+    ]
+  },
+  "options": {
+    "tick_every": 60,
+    "follow_redirects": false,
+    "retry": {"count": 2, "interval": 500},
+    "min_location_failed": 2,
+    "min_failure_duration": 120
+  }
+}

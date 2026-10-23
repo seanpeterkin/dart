@@ -1,0 +1,15 @@
+{
+  "id": "min-000-zzz",
+  "title": "Minimal",
+  "layout_type": "ordered",
+  "widgets": [
+    {
+      "id": 1,
+      "definition": {
+        "type": "timeseries",
+        "title": "Requests",
+        "requests": [{"q": "sum:app.requests{*}"}]
+      }
+    }
+  ]
+}

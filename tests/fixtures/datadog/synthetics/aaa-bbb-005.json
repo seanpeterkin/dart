@@ -1,0 +1,15 @@
+{
+  "public_id": "aaa-bbb-005",
+  "name": "Status page",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": ["aws:eu-west-2"],
+  "message": "",
+  "config": {
+    "request": {"method": "GET", "url": "https://status.example.com/"},
+    "assertions": [{"type": "statusCode", "operator": "is", "target": 200}]
+  },
+  "options": {"tick_every": 300}
+}

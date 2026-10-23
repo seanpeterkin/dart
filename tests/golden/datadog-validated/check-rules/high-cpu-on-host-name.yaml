@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: high-cpu-on-host-name
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: High CPU on host
+      expr: 100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: High CPU on {{ $labels.host_name }}
+        description: 'CPU is {{ $value | printf "%.2f" }} on {{ $labels.host_name }} (threshold {{ $__threshold }})
+
+          CPU warming up
+
+          Notify'
+        dash0-threshold-critical: '90'
+        dash0-enabled: 'true'
+        dash0-threshold-degraded: '80'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000001'
+        env: prod
+        team: checkout

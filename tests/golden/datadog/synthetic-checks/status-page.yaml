@@ -1,0 +1,44 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: status-page
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+spec:
+  enabled: true
+  display:
+    name: Status page
+  labels:
+    migrated_from: datadog
+    datadog_test_id: aaa-bbb-005
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Status page
+    kind: http
+    spec:
+      request:
+        method: get
+        url: https://status.example.com/
+        headers: []
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: status_code
+          spec:
+            operator: is
+            value: '200'
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 5m
+    locations:
+    - uk-london
+    strategy: all_locations
