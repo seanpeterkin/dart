@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars and fill in. Never commit real secrets.
+notification_secrets = {
+  # opsgenie_payments = "..."   # opsgenie for @opsgenie-payments
+  # pagerduty_checkout_oncall = "..."   # pagerduty for @pagerduty-checkout-oncall
+  # slack_ops_alerts = "..."   # slack for @slack-ops-alerts
+  # teams_checkout_channel = "..."   # teams for @teams-checkout-channel
+  # webhook_incident_bot = "..."   # webhook for @webhook-incident-bot
+}
+
+# Basic-auth passwords for synthetic checks (never written to the YAML files)
+synthetic_check_passwords = {
+  # checkout_api_health = "..."
+}

@@ -1,0 +1,101 @@
+[
+  {
+    "id": 1000001,
+    "name": "High CPU on {{host.name}}",
+    "type": "metric alert",
+    "query": "avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90",
+    "message": "{{#is_alert}}CPU is {{value}} on {{host.name}} (threshold {{threshold}}){{/is_alert}}\n{{#is_warning}}CPU warming up{{/is_warning}}\nNotify @slack-ops-alerts @pagerduty-checkout-oncall",
+    "tags": ["env:prod", "team:checkout", "no-colon-tag"],
+    "options": {"thresholds": {"critical": 90, "warning": 80}, "notify_no_data": true, "renotify_interval": 30}
+  },
+  {
+    "id": 1000002,
+    "name": "Checkout error rate",
+    "type": "query alert",
+    "query": "sum(last_4h):sum:checkout.errors.count{env:prod}.as_count() / sum:checkout.requests.count{env:prod}.as_count() > 0.05",
+    "message": "Error rate is {{value}}. @oncall@example.com @opsgenie-payments @slack-ops-alerts",
+    "tags": ["team:checkout"],
+    "options": {"thresholds": {"critical": 0.05}}
+  },
+  {
+    "id": 1000003,
+    "name": "Checkout error logs",
+    "type": "log alert",
+    "query": "logs(\"service:checkout status:error -\\\"health check\\\"\").index(\"*\").rollup(\"count\").by(\"service\").last(\"15m\") > 100",
+    "message": "{{#is_alert}}Too many errors in {{log.attributes.service}}{{/is_alert}} @webhook-incident-bot",
+    "tags": [],
+    "options": {"thresholds": {"critical": 100, "warning": 50}}
+  },
+  {
+    "id": 1000004,
+    "name": "Checkout p95 latency",
+    "type": "query alert",
+    "query": "percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5",
+    "message": "p95 latency {{value}}s @teams-checkout-channel",
+    "tags": ["service:checkout"],
+    "options": {"thresholds": {"critical": 0.5}}
+  },
+  {
+    "id": 1000005,
+    "name": "Order volume drop",
+    "type": "query alert",
+    "query": "pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50",
+    "message": "Orders dropped by {{value}}% @slack-ops-alerts",
+    "tags": [],
+    "options": {}
+  },
+  {
+    "id": 1000006,
+    "name": "Checkout latency anomaly",
+    "type": "query alert",
+    "query": "avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1",
+    "message": "Anomalous queue depth",
+    "tags": [],
+    "options": {"thresholds": {"critical": 1}}
+  },
+  {
+    "id": 1000007,
+    "name": "Payment duration (log measure)",
+    "type": "log alert",
+    "query": "logs(\"service:payments\").index(\"*\").rollup(\"avg\", \"@duration\").last(\"5m\") > 2000",
+    "message": "",
+    "tags": [],
+    "options": {"thresholds": {"critical": 2000}}
+  },
+  {
+    "id": 1000008,
+    "name": "Unparseable monitor",
+    "type": "query alert",
+    "query": "avg(last_5m):avg:checkout.latency{env:prod} ** 2 > 1",
+    "message": "",
+    "tags": [],
+    "options": {}
+  },
+  {
+    "id": 1000009,
+    "name": "Checkout composite",
+    "type": "composite",
+    "query": "1000001 && 1000002",
+    "message": "@pagerduty-checkout-oncall",
+    "tags": [],
+    "options": {}
+  },
+  {
+    "id": 1000011,
+    "name": "Checkout log volume (dashboard range)",
+    "type": "log alert",
+    "query": "logs(\"service:checkout\").index(\"*\").rollup(\"count\").last(\"$__range\") > 5",
+    "message": "",
+    "tags": [],
+    "options": {"thresholds": {"critical": 5}}
+  },
+  {
+    "id": 1000010,
+    "name": "[Synthetics] Checkout API health",
+    "type": "synthetics alert",
+    "query": "",
+    "message": "",
+    "tags": [],
+    "options": {}
+  }
+]

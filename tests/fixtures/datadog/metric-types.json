@@ -1,0 +1,7 @@
+{
+  "checkout.errors.count": "count",
+  "checkout.orders.count": "count",
+  "checkout.queue.depth": "gauge",
+  "checkout.request.duration": "distribution",
+  "checkout.requests.count": "count"
+}

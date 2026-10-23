@@ -1,0 +1,53 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: orders-api-with-token
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+spec:
+  enabled: false
+  display:
+    name: Orders API with token
+  labels:
+    migrated_from: datadog
+    datadog_test_id: aaa-bbb-002
+    team: orders
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Orders API with token
+    kind: http
+    spec:
+      request:
+        method: get
+        url: https://orders.example.com/v1/orders?limit=1
+        headers:
+        - name: Authorization
+          value: Bearer {{ GLOBAL_ORDERS_TOKEN }}
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: status_code
+          spec:
+            operator: lt
+            value: '400'
+        - kind: timing
+          spec:
+            type: total
+            operator: gte
+            value: 5ms
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 1h
+    locations:
+    - uk-london
+    - be-brussels
+    strategy: all_locations

@@ -1,0 +1,80 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: checkout-api-health
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+spec:
+  enabled: false
+  display:
+    name: Checkout API health
+  labels:
+    migrated_from: datadog
+    datadog_test_id: aaa-bbb-001
+    env: prod
+    team: checkout
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Checkout API health
+    kind: http
+    spec:
+      request:
+        method: post
+        url: https://api.example.com/checkout/health
+        headers:
+        - name: Content-Type
+          value: application/json
+        - name: X-Probe
+          value: datadog
+        queryParameters: []
+        redirects: disabled
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+        body:
+          kind: json
+          spec:
+            content: '{"ping": true}'
+        basicAuthentication:
+          username: probe
+          password: ''
+      assertions:
+        criticalAssertions:
+        - kind: status_code
+          spec:
+            operator: is
+            value: '200'
+        - kind: timing
+          spec:
+            type: total
+            operator: lte
+            value: 999ms
+        - kind: response_header
+          spec:
+            key: content-type
+            operator: contains
+            value: json
+        - kind: json_body
+          spec:
+            jsonPath: $.status
+            operator: is
+            value: ok
+        - kind: text_body
+          spec:
+            operator: does_not_contain
+            value: error
+        degradedAssertions: []
+  retries:
+    kind: fixed
+    spec:
+      attempts: 2
+      delay: 500ms
+  schedule:
+    interval: 1m
+    locations:
+    - us-north-virginia
+    - de-frankfurt
+    - au-melbourne
+    strategy: all_locations

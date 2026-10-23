@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-log-volume-dashboard-range
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: Checkout log volume (dashboard range)
+      expr: sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$__range])) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Checkout log volume (dashboard range)
+        description: Checkout log volume (dashboard range)
+        dash0-threshold-critical: '5'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: datadog
+        datadog_monitor_id: '1000011'

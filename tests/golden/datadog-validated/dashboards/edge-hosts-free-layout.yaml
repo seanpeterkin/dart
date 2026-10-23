@@ -1,0 +1,180 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: edge-hosts-free-layout
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+  labels:
+    migrated-from: datadog
+    datadog-dashboard-id: def-222-bbb
+spec:
+  display:
+    name: Edge Hosts (free layout)
+    description: Migrated from Datadog dashboard def-222-bbb.
+  duration: 1h
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/usable-memory'
+        x: 0
+        y: 0
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/network-in-bytes-s'
+        x: 12
+        y: 0
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/error-ratio'
+        x: 0
+        y: 6
+        width: 4
+        height: 4
+      - content:
+          $ref: '#/spec/panels/queue-depth-change'
+        x: 4
+        y: 6
+        width: 8
+        height: 4
+      - content:
+          $ref: '#/spec/panels/free-text'
+        x: 12
+        y: 6
+        width: 4
+        height: 3
+      - content:
+          $ref: '#/spec/panels/iframe'
+        x: 16
+        y: 6
+        width: 8
+        height: 6
+      - content:
+          $ref: '#/spec/panels/image'
+        x: 0
+        y: 12
+        width: 2
+        height: 3
+  panels:
+    usable-memory:
+      kind: Panel
+      spec:
+        display:
+          name: Usable memory %
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"free|cached|buffered", k8s_cluster_name=~"(?i)edge-1"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)edge-1"}))
+                seriesNameFormat: '{{host_name}}'
+    network-in-bytes-s:
+      kind: Panel
+      spec:
+        display:
+          name: Network in (bytes/s)
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))
+                seriesNameFormat: '{{host_name}}'
+    error-ratio:
+      kind: Panel
+      spec:
+        display:
+          name: Error ratio
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            format:
+              unit: decimal
+              decimalPlaces: 2
+              shortValues: true
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: (sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))
+                seriesNameFormat: '{{service_name}}'
+    queue-depth-change:
+      kind: Panel
+      spec:
+        display:
+          name: Queue depth change
+        plugin:
+          kind: TimeSeriesTable
+          spec:
+            format:
+              unit: decimal
+              decimalPlaces: 2
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: avg by (k8s_namespace_name) (max_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[60s]))
+                seriesNameFormat: '{{k8s_namespace_name}}'
+    free-text:
+      kind: Panel
+      spec:
+        display:
+          name: Note
+        plugin:
+          kind: Markdown
+          spec:
+            text: Edge fleet
+    iframe:
+      kind: Panel
+      spec:
+        display:
+          name: iframe
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Datadog `iframe` widget not migrated.**
+
+
+              iframes are not supported in Dash0 dashboards.'
+    image:
+      kind: Panel
+      spec:
+        display:
+          name: image
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Datadog `image` widget not migrated.**
+
+
+              images are not supported in Dash0 dashboards.'

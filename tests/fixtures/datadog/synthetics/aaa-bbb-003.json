@@ -1,0 +1,11 @@
+{
+  "public_id": "aaa-bbb-003",
+  "name": "Checkout browser flow",
+  "type": "browser",
+  "status": "live",
+  "tags": [],
+  "locations": ["aws:us-east-1"],
+  "message": "@slack-ops-alerts",
+  "config": {"request": {"method": "GET", "url": "https://shop.example.com/"}, "assertions": []},
+  "options": {"tick_every": 900}
+}

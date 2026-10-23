@@ -42,6 +42,8 @@ pip3 install -r requirements.txt
 python3 -m unittest discover -s tests -v
 ```
 
+`tests/test_golden.py` compares `convert` output for the bundles in `tests/fixtures/datadog*` with `tests/golden/`. After an intended output change, regenerate with `UPDATE_GOLDEN=1 python3 -m unittest discover -s tests` and review the diff.
+
 Every push and pull request runs two GitHub Actions workflows:
 
 | Workflow | Checks |

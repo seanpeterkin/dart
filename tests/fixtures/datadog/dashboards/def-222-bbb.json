@@ -1,0 +1,66 @@
+{
+  "id": "def-222-bbb",
+  "title": "Edge Hosts (free layout)",
+  "layout_type": "free",
+  "widgets": [
+    {
+      "id": 1,
+      "definition": {
+        "type": "timeseries",
+        "title": "Usable memory %",
+        "requests": [{"q": "avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}", "display_type": "line"}]
+      },
+      "layout": {"x": 0, "y": 0, "width": 6, "height": 3}
+    },
+    {
+      "id": 2,
+      "definition": {
+        "type": "timeseries",
+        "title": "Network in (bytes/s)",
+        "requests": [{"q": "sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}"}]
+      },
+      "layout": {"x": 6, "y": 0, "width": 6, "height": 3}
+    },
+    {
+      "id": 3,
+      "definition": {
+        "type": "query_value",
+        "title": "Error ratio",
+        "requests": [
+          {
+            "queries": [
+              {"data_source": "metrics", "name": "e", "query": "sum:trace.http.server.request.errors{env:prod} by {service}.as_count()", "aggregator": "last"},
+              {"data_source": "metrics", "name": "h", "query": "sum:trace.http.server.request.hits{env:prod}.as_count()", "aggregator": "last"}
+            ],
+            "formulas": [{"formula": "e / h"}]
+          }
+        ]
+      },
+      "layout": {"x": 0, "y": 3, "width": 2, "height": 2}
+    },
+    {
+      "id": 4,
+      "definition": {
+        "type": "change",
+        "title": "Queue depth change",
+        "requests": [{"q": "avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)", "compare_to": "hour_before"}]
+      },
+      "layout": {"x": 2, "y": 3, "width": 4, "height": 2}
+    },
+    {
+      "id": 5,
+      "definition": {"type": "free_text", "text": "Edge fleet", "font_size": "24"},
+      "layout": {"x": 6, "y": 3, "width": 2, "height": 1}
+    },
+    {
+      "id": 6,
+      "definition": {"type": "iframe", "url": "https://status.example.com"},
+      "layout": {"x": 8, "y": 3, "width": 4, "height": 3}
+    },
+    {
+      "id": 7,
+      "definition": {"type": "image", "url": "https://img.example.com/logo.png"},
+      "layout": {"x": 0, "y": 6, "width": 1, "height": 1}
+    }
+  ]
+}

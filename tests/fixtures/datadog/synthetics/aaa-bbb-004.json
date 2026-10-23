@@ -1,0 +1,12 @@
+{
+  "public_id": "aaa-bbb-004",
+  "name": "Shop TLS certificate",
+  "type": "api",
+  "subtype": "ssl",
+  "status": "live",
+  "tags": [],
+  "locations": ["aws:eu-west-2"],
+  "message": "",
+  "config": {"request": {"host": "shop.example.com", "port": 443}, "assertions": [{"type": "certificate", "operator": "isInMoreDaysThan", "target": 14}]},
+  "options": {"tick_every": 86400}
+}

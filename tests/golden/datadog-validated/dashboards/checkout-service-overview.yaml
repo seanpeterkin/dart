@@ -1,0 +1,406 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: checkout-service-overview
+  annotations:
+    dash0.com/folder-path: /Migrated from Datadog
+  labels:
+    migrated-from: datadog
+    datadog-dashboard-id: abc-111-aaa
+spec:
+  display:
+    name: Checkout Service Overview
+    description: 'Synthetic golden-test fixture: ordered layout. Migrated from Datadog dashboard abc-111-aaa.'
+  duration: 1h
+  variables:
+  - kind: Dash0FilterVariable
+    spec:
+      name: env
+      attributeKey: deployment.environment.name
+      display:
+        name: env
+      operator: is
+      values:
+      - prod
+  - kind: Dash0FilterVariable
+    spec:
+      name: service
+      attributeKey: service.name
+      display:
+        name: service
+      operator: is_set
+      values: []
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/host-cpu-and-load'
+        x: 0
+        y: 0
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/order-conversion'
+        x: 12
+        y: 0
+        width: 6
+        height: 4
+      - content:
+          $ref: '#/spec/panels/top-endpoints-by-hits'
+        x: 0
+        y: 8
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/p95-latency-by-service'
+        x: 12
+        y: 8
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/request-duration'
+        x: 0
+        y: 16
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/note'
+        x: 12
+        y: 16
+        width: 8
+        height: 5
+      - content:
+          $ref: '#/spec/panels/fleet'
+        x: 0
+        y: 24
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/checkout-slo'
+        x: 12
+        y: 24
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/checkout-errors-2'
+        x: 0
+        y: 32
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/rum-page-views'
+        x: 12
+        y: 32
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/split-by-host'
+        x: 0
+        y: 40
+        width: 12
+        height: 8
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/error-logs-by-service'
+        x: 0
+        y: 0
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/avg-payment-duration-logs'
+        x: 12
+        y: 0
+        width: 8
+        height: 5
+      - content:
+          $ref: '#/spec/panels/checkout-errors'
+        x: 0
+        y: 8
+        width: 24
+        height: 10
+      display:
+        title: Logs
+        collapse:
+          open: true
+  panels:
+    host-cpu-and-load:
+      kind: Panel
+      spec:
+        display:
+          name: Host CPU and load
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+            visual:
+              display: bar
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: 100 * avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env})
+                seriesNameFormat: '{{host_name}}'
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: avg ({otel_metric_name="system.cpu.load_average.1m", $env})
+    order-conversion:
+      kind: Panel
+      spec:
+        display:
+          name: Order conversion %
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: mean
+            format:
+              unit: decimal
+              decimalPlaces: 1
+              shortValues: true
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: ((100) * (sum (increase({otel_metric_name="checkout.orders.count", $env}[$__interval])))) / (sum (increase({otel_metric_name="checkout.requests.count", $env}[$__interval])))
+    top-endpoints-by-hits:
+      kind: Panel
+      spec:
+        display:
+          name: Top endpoints by hits
+        plugin:
+          kind: TimeSeriesTable
+          spec:
+            format:
+              unit: decimal
+              decimalPlaces: 2
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: topk(10, sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval])))
+                seriesNameFormat: hits
+    p95-latency-by-service:
+      kind: Panel
+      spec:
+        display:
+          name: p95 latency by service
+        plugin:
+          kind: TimeSeriesTable
+          spec:
+            format:
+              unit: decimal
+              decimalPlaces: 2
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", $service, deployment_environment_name="prod"}[$__interval])))
+                seriesNameFormat: '{{service_name}}'
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", $service, deployment_environment_name="prod"}[$__interval] offset 1w)))
+                seriesNameFormat: last week
+    request-duration:
+      kind: Panel
+      spec:
+        display:
+          name: Request duration
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.5, sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))
+                seriesNameFormat: p50
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))
+                seriesNameFormat: p95
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.99, sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))
+                seriesNameFormat: p99
+    note:
+      kind: Panel
+      spec:
+        display:
+          name: Note
+        plugin:
+          kind: Markdown
+          spec:
+            text: '## Runbook
+
+              See https://runbooks.example.com/checkout'
+    error-logs-by-service:
+      kind: Panel
+      spec:
+        display:
+          name: Error logs by service
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*", $env}[$__interval]))
+                seriesNameFormat: '{{service_name}}'
+    avg-payment-duration-logs:
+      kind: Panel
+      spec:
+        display:
+          name: Avg payment duration (logs)
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Not migrated automatically.**
+
+
+              - log `avg` over a measure has no Dash0 query equivalent; create a log-derived metric (signal to metrics) and chart that'
+    checkout-errors:
+      kind: Panel
+      spec:
+        display:
+          name: Checkout errors
+        plugin:
+          kind: LogTable
+          spec:
+            activeColumns:
+            - key: otel.log.time
+              label: Time
+              colSize: min-content
+            - key: otel.log.severity.range
+              label: Level
+              colSize: min-content
+            - key: service.name
+              label: Service
+              colSize: min-content
+            - key: host.name
+              label: Host
+              colSize: min-content
+            - key: otel.log.body
+              label: Message
+            - key: http.url
+              label: http.url
+              colSize: min-content
+            filters:
+            - key: service.name
+              operator: is
+              value: checkout
+            - key: otel.log.severity.range
+              operator: is_one_of
+              values:
+              - ERROR
+              - FATAL
+              - WARN
+            - key: http.status_code
+              operator: starts_with
+              value: '5'
+            - key: otel.log.body
+              operator: contains
+              value: timeout
+            showAttributePreview: true
+            sort:
+              sortField: otel.log.time
+              sortDirection: desc
+    fleet:
+      kind: Panel
+      spec:
+        display:
+          name: Fleet
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Datadog `hostmap` widget not migrated.**
+
+
+              Host maps have no Dash0 panel; use the Dash0 Infrastructure view (Resources) instead.'
+    checkout-slo:
+      kind: Panel
+      spec:
+        display:
+          name: Checkout SLO
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Datadog `slo` widget not migrated.**
+
+
+              SLO widgets need the SLO itself migrated first (dash0_slo resource).'
+    checkout-errors-2:
+      kind: Panel
+      spec:
+        display:
+          name: Checkout errors
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Not migrated automatically.** cannot parse at ''* 2''
+
+
+              Original Datadog definition type: `timeseries`'
+    rum-page-views:
+      kind: Panel
+      spec:
+        display:
+          name: RUM page views
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Not migrated automatically.**
+
+
+              - `rum` data source not supported'
+    split-by-host:
+      kind: Panel
+      spec:
+        display:
+          name: Split by host
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Datadog `split_graph` widget not migrated.**'
