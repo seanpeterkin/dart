@@ -11,6 +11,7 @@ from typing import List, Optional, Tuple
 TRANSLATED, MANUAL = "translated", "manual"
 _COMPARISON = re.compile(r"^(>=|<=|!=|>|<|=)")
 _TAG = re.compile(r"^tags\[([^\],]+)(,[^\]]*)?\]$")
+_RELATIVE_DATE = re.compile(r"^[+-]\d+(\.\d+)?(s|m|h|d|w|min|mins|minutes?|hrs?|hours?|days?|wks?|weeks?)$")
 
 
 @dataclass(frozen=True)
@@ -125,9 +126,9 @@ def _values(v, raw):
         out = []
         for it in items:
             _check_literal_star(it, raw)
-            if not it.startswith('"') and "*" in it:
-                raise _Manual(f"`*` inside a list in `{raw}` is a literal in Sentry; not translated")
             it = _unquote(it, raw)
+            if "*" in it:   # quoted or not: Sentry never expands `*` inside an IN list
+                raise _Manual(f"`*` inside a list in `{raw}` is a literal in Sentry; not translated")
             if not it:
                 raise _Manual(f"empty list item in `{raw}`")
             out.append(it)
@@ -136,6 +137,8 @@ def _values(v, raw):
     if not v.startswith('"') and _COMPARISON.match(v):
         raise _Manual(f"comparison filter `{raw}` (per-event numeric, duration, size or date) "
                       "has no Dash0 metric equivalent")
+    if not v.startswith('"') and _RELATIVE_DATE.match(v):
+        raise _Manual(f"relative date filter `{raw}` has no Dash0 metric equivalent")
     if v.startswith("//") and v.endswith("//") and len(v) >= 4:
         raise _Manual(f"regex filter `{raw}` not translated (anchoring and regex flavour unverified)")
     v = _unquote(v, raw)
@@ -163,17 +166,22 @@ def _term(raw):
         raise _Manual(f"aggregate filter `{raw}` is not supported (filters apply per event in Dash0)")
     if key == "is":
         raise _Manual(f"`is:` filter `{raw}` is Sentry issue state; Dash0 has no equivalent")
-    m = _TAG.match(key)
-    if m:
-        if m.group(2):
-            raise _Manual(f"typed tag `{key}` is not supported")
-        key = m.group(1).strip()
     if key == "has":
         vals = _values(value, raw)
         if len(vals) != 1 or "*" in vals[0]:
             raise _Manual(f"`has:` with a list or wildcard in `{raw}` is not supported")
-        return Term(vals[0], "not_exists" if neg else "exists", ())
-    return Term(key, "is_not" if neg else "is", _values(value, raw))
+        return Term(_tag_key(vals[0]), "not_exists" if neg else "exists", ())
+    return Term(_tag_key(key), "is_not" if neg else "is", _values(value, raw))
+
+
+def _tag_key(key):
+    """`tags[k]` -> `k`; typed tags (`tags[k,number]`) are manual."""
+    m = _TAG.match(key)
+    if not m:
+        return key
+    if m.group(2):
+        raise _Manual(f"typed tag `{key}` is not supported")
+    return m.group(1).strip()
 
 
 # ------------------------------------------------------------------ boolean structure

@@ -86,5 +86,32 @@ class ParseSearchTest(unittest.TestCase):
             self.manual(t)
 
 
+class ReviewFixesTest(unittest.TestCase):
+    """PR #20 review: items 1, 2 (relative dates) and 7."""
+
+    def manual(self, text):
+        r = parse_search(text)
+        self.assertEqual((r.status, r.terms), ("manual", None), text)
+        return r.notes[0]
+
+    def test_quoted_star_in_list_is_manual(self):
+        self.manual('env:["a*",b]')
+        self.manual('foo:[a,"*x"]')
+        self.manual('environment:["prod*",dev]')
+
+    def test_relative_date_is_manual(self):
+        self.manual("timestamp:-24h")
+        self.manual("foo:+7d")
+
+    def test_escaped_quote_and_colon_in_quoted_free_text(self):
+        r = parse_search(r'"a\" b:c"')
+        self.assertEqual(r.terms, [Term(None, "text", ('a" b:c',))], r.notes)
+
+    def test_has_unwraps_explicit_tag(self):
+        self.assertEqual(parse_search("has:tags[foo]").terms, [Term("foo", "exists", ())])
+        self.assertEqual(parse_search("!has:tags[foo]").terms, [Term("foo", "not_exists", ())])
+        self.manual("has:tags[foo,number]")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -108,9 +108,21 @@ def _validate(q):
         raise ValueError("error_ratio is only defined for spans")
 
 
-def build(q: EventQuery, window: str, offset: str = "") -> Built:
-    """PromQL for `q` over `window` (e.g. "5m", "$__interval"), optionally shifted by `offset`."""
+def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False) -> Built:
+    """PromQL for `q` over `window` (e.g. "5m", "$__interval"), optionally shifted by `offset`.
+
+    Without events Dash0 has no series, where a source may show 0. `fill_zero=True` asks for that 0:
+      * ungrouped count / rate: `(expr) or vector(0)`
+      * error_ratio: `(errors or total * 0) / total`, so a group with traffic but no errors is 0;
+        no traffic at all stays no data (0/0 is not a ratio)
+      * grouped count / rate: ValueError. Groups that have no series cannot be listed, and
+        inventing them would be a value from nothing.
+      * duration functions: ValueError. No spans is not zero latency.
+    Rules that fire "below N" on a count or ratio need it, or they never fire on silence; the caller
+    decides. The default leaves absence as absence."""
     _validate(q)
+    if fill_zero and (q.fn in _DURATION_FNS or (q.group_by and q.fn != "error_ratio")):
+        raise ValueError(f"fill_zero is not possible for {'grouped ' if q.group_by else ''}{q.fn}")
     groups = tuple(to_label(g) for g in q.group_by)
     by = f" by ({', '.join(groups)})" if groups else ""
     shift = f" offset {offset}" if offset else ""
@@ -123,18 +135,22 @@ def build(q: EventQuery, window: str, offset: str = "") -> Built:
         if q.fn == "avg":
             return Built(f"histogram_avg(sum{by} (rate({r})))", groups, "seconds")
         if q.fn == "quantile":
-            return Built(f"histogram_quantile({q.q:g}, sum{by} (rate({r})))", groups, "seconds")
+            # .15g: `:g` rounds to 6 significant digits (0.9999999 -> 1)
+            return Built(f"histogram_quantile({q.q:.15g}, sum{by} (rate({r})))", groups, "seconds")
         return Built(f"histogram_sum(sum{by} (increase({r})))", groups, "seconds")
     metric = _COUNT_METRIC[q.signal]
     if q.fn == "count":
-        return Built(f"sum{by} (increase({rng(metric, q.filters)}))", groups, "count")
-    if q.fn == "rate":
+        e, unit = f"sum{by} (increase({rng(metric, q.filters)}))", "count"
+    elif q.fn == "rate":
         e = f"sum{by} (rate({rng(metric, q.filters)}))"
-        return Built(("60 * " + e) if q.per == 60 else e, groups, _RATE_UNIT[q.per])
-    # error_ratio: the numerator is the denominator's set narrowed to ERROR spans
-    errors = q.filters + (Filter(SPAN_STATUS_KEY, "is", ("ERROR",)),)
-    return Built(f"sum{by} (increase({rng(metric, errors)})) / sum{by} (increase({rng(metric, q.filters)}))",
-                 groups, "ratio")
+        e, unit = ("60 * " + e) if q.per == 60 else e, _RATE_UNIT[q.per]
+    else:
+        # error_ratio: the numerator is the denominator's set narrowed to ERROR spans
+        errors = q.filters + (Filter(SPAN_STATUS_KEY, "is", ("ERROR",)),)
+        num = f"sum{by} (increase({rng(metric, errors)}))"
+        den = f"sum{by} (increase({rng(metric, q.filters)}))"
+        return Built(f"({num} or {den} * 0) / {den}" if fill_zero else f"{num} / {den}", groups, "ratio")
+    return Built(f"({e}) or vector(0)" if fill_zero else e, groups, unit)
 
 
 def series_name_format(groups) -> Optional[str]:

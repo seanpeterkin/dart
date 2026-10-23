@@ -264,5 +264,55 @@ class StatusTest(unittest.TestCase):
             self.assertEqual(t.query is None, t.status == "manual", t)
 
 
+class ReviewFixesTest(unittest.TestCase):
+    """PR #20 review: queries that were wrong but reported translated or approximated."""
+
+    def assert_manual(self, cond, **kw):
+        t = tr("count()", cond, **kw)
+        self.assertEqual((t.status, t.query), ("manual", None), (cond, t.notes))
+
+    def test_sentry_namespaces_and_negations_are_manual(self):
+        for cond in ("!transaction.op:pageload", "transaction.op:pageload", "!span.duration:0", "span.duration:5s",
+                     "timestamp:-24h", "timestamp.to_day:2024-01-01", "measurements.lcp:1", "sdk.name:python",
+                     "platform:python", "os.name:linux", "browser.name:Chrome", "device.family:iPhone",
+                     "geo.country_code:DE", "span.self_time:1", "!my.attr:1"):
+            self.assert_manual(cond)
+        self.assert_manual("span.duration:5s", event_types=LOGS)
+
+    def test_unit_suffixed_value_on_duration_or_size_key_is_manual(self):
+        for cond in ("db.duration:5s", "http.response.body.size:10kb", "cache.item_size:2mb"):
+            self.assert_manual(cond)
+
+    def test_plain_pass_through_still_approximated(self):
+        t = tr("count()", "my.attr:1 has:http.route")
+        self.assertEqual(t.status, "approximated")
+        self.assertIn('my_attr="1", http_route!=""', build(t.query, "5m").expr)
+
+    def test_columns_in_sentry_namespaces_are_manual(self):
+        for col in ("transaction.op", "browser.name", "span.duration"):
+            self.assertEqual(tr("count()", columns=[col]).status, "manual", col)
+
+    def test_log_severity_synonyms(self):
+        for value, level in (("warning", "WARN"), ("WARN", "WARN"), ("critical", "FATAL"), ("Fatal", "FATAL"),
+                             ("information", "INFO"), ("info", "INFO"), ("err", "ERROR"), ("error", "ERROR"),
+                             ("debug", "DEBUG"), ("TRACE", "TRACE")):
+            t = tr("count()", f"severity:{value}", event_types=LOGS)
+            self.assertEqual(t.status, "approximated", value)
+            self.assertIn(f'otel_log_severity_range="{level}"', build(t.query, "5m").expr, value)
+        t = tr("count()", "severity:[warning,err]", event_types=LOGS)
+        self.assertIn('otel_log_severity_range=~"WARN|ERROR"', build(t.query, "5m").expr)
+        for value in ("bogus", "warn*", "notice"):
+            self.assert_manual(f"severity:{value}", event_types=LOGS)
+
+    def test_span_status_cancelled_and_unknown_are_manual(self):
+        for value in ("cancelled", "unknown", "unknown_error", "bogus"):
+            self.assert_manual(f"span.status:{value}")
+        for value in ("internal_error", "deadline_exceeded", "unavailable", "permission_denied"):
+            t = tr("count()", f"span.status:{value}")
+            self.assertIn('otel_span_status_code="ERROR"', build(t.query, "5m").expr, value)
+        t = tr("count()", "span.status:[ok,internal_error]")
+        self.assertIn('otel_span_status_code=~"OK|UNSET|ERROR"', build(t.query, "5m").expr)
+
+
 if __name__ == "__main__":
     unittest.main()

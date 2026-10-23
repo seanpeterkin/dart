@@ -135,5 +135,51 @@ class InvalidTest(unittest.TestCase):
             self.assertNotIn("vector(", expr(q), q)
 
 
+class FillZeroTest(unittest.TestCase):
+    """PR #20 review item 4: opt-in zero where Sentry shows 0; the default never emits vector()."""
+
+    def test_ungrouped_count_and_rate(self):
+        self.assertEqual(build(EventQuery("spans", "count"), "5m", fill_zero=True).expr,
+                         '(sum (increase({otel_metric_name="dash0.spans"}[5m]))) or vector(0)')
+        self.assertEqual(build(EventQuery("spans", "rate", per=60), "5m", fill_zero=True).expr,
+                         '(60 * sum (rate({otel_metric_name="dash0.spans"}[5m]))) or vector(0)')
+
+    def test_ratio_keeps_denominator_groups(self):
+        b = build(EventQuery("spans", "error_ratio", group_by=("http.route",)), "5m", fill_zero=True)
+        num = 'sum by (http_route) (increase({otel_metric_name="dash0.spans", otel_span_status_code="ERROR"}[5m]))'
+        den = 'sum by (http_route) (increase({otel_metric_name="dash0.spans"}[5m]))'
+        self.assertEqual(b.expr, f"({num} or {den} * 0) / {den}")
+        self.assertNotIn("vector(", b.expr)
+
+    def test_refuses_to_invent_groups_or_latency(self):
+        for q in (EventQuery("spans", "count", group_by=("http.route",)),
+                  EventQuery("spans", "rate", group_by=("http.route",)),
+                  EventQuery("spans", "quantile", field="duration", q=0.5),
+                  EventQuery("spans", "avg", field="duration")):
+            with self.assertRaises(ValueError, msg=repr(q)):
+                build(q, "5m", fill_zero=True)
+
+    def test_default_unchanged(self):
+        self.assertEqual(build(EventQuery("spans", "count"), "5m"),
+                         build(EventQuery("spans", "count"), "5m", fill_zero=False))
+
+
+class QuantilePrecisionTest(unittest.TestCase):
+    """PR #20 review item 5: `:g` rounded quantiles to 6 significant digits."""
+
+    def test_quantile_not_rounded(self):
+        for q, text in ((0.9999999, "0.9999999"), (0.12345678, "0.12345678"), (0.95, "0.95"), (1.0, "1")):
+            e = expr(EventQuery("spans", "quantile", field="duration", q=q))
+            self.assertTrue(e.startswith(f"histogram_quantile({text}, "), e)
+
+
+class LogBodyQuestionMarkTest(unittest.TestCase):
+    """PR #20 review item 7: the BODY branch of the literal-`?` path."""
+
+    def test_body_with_question_mark_stays_contains(self):
+        e = expr(EventQuery("logs", "count", filters=(Filter(BODY, "is", ("a?b",)),)))
+        self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i).*a\\\\?b.*"}[5m]))')
+
+
 if __name__ == "__main__":
     unittest.main()
