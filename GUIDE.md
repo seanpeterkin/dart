@@ -47,8 +47,8 @@ The Datadog keys only need read access: the tool never changes anything in Datad
 Clone the repository, install the two dependencies, and put credentials in a `.env` file in the repository folder.
 
 ```bash
-git clone https://github.com/seanpeterkin/migration-tool.git
-cd migration-tool
+git clone https://github.com/seanpeterkin/dart.git
+cd dart
 pip3 install -r requirements.txt
 ```
 
