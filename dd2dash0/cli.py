@@ -168,7 +168,8 @@ def cmd_convert(args):
         if doc:
             name = f"{slug(test['name'])}.yaml"
             _yaml(os.path.join(out, "synthetic-checks", name), doc)
-            tf_syn.append((slug(test["name"]), name, ch_keys))
+            tf_syn.append((slug(test["name"]), name, ch_keys,
+                           {"basic_auth": bool(entry.get("needs_password")), "live": bool(entry.get("live"))}))
             entry["file"] = name
             syn_docs[name] = doc
         syn_reports.append(entry)
