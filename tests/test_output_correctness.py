@@ -8,11 +8,11 @@ from contextlib import redirect_stdout
 
 import yaml
 
-from dd2dash0 import cli
-from dd2dash0.sources.datadog.dashboards import DashboardConverter
-from dd2dash0.sources.datadog.mapping import Mapping
-from dd2dash0.sources.datadog import SOURCE
-from dd2dash0.sources.datadog.monitors import MonitorConverter, plain_name
+from dart import cli
+from dart.sources.datadog.dashboards import DashboardConverter
+from dart.sources.datadog.mapping import Mapping
+from dart.sources.datadog import SOURCE
+from dart.sources.datadog.monitors import MonitorConverter, plain_name
 
 M = Mapping()
 DATADOG = SOURCE.info

@@ -1,11 +1,12 @@
 """
-dd2dash0: migrate dashboards, alerts and HTTP synthetic tests to Dash0, as Terraform.
+DART (Dashboards, Alerts & Rules -> Terraform): migrate dashboards, alerts and HTTP synthetic
+tests to Dash0, as Terraform.
 
-  dd2dash0 migrate <source> --out dash0/ --validate          export + convert + validate in one go
-  dd2dash0 export  <source> --out bundle/                    download assets from the source tool
-  dd2dash0 convert <source> --bundle bundle/ --out dash0/    write dashboards, check rules, synthetic
+  dart migrate <source> --out dash0/ --validate          export + convert + validate in one go
+  dart export  <source> --out bundle/                    download assets from the source tool
+  dart convert <source> --bundle bundle/ --out dash0/    write dashboards, check rules, synthetic
                                                              checks, Terraform and a migration report
-  dd2dash0 compare <source> --out dash0/                     spot-check migrated alerts: source vs Dash0
+  dart compare <source> --out dash0/                     spot-check migrated alerts: source vs Dash0
 
 Sources: datadog
 
@@ -51,7 +52,7 @@ def _convert_args(sp, source):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="dd2dash0", description=__doc__,
+    p = argparse.ArgumentParser(prog="dart", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = p.add_subparsers(dest="cmd", required=True, metavar="command")
     specs = {

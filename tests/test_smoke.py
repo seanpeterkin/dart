@@ -12,7 +12,7 @@ from contextlib import redirect_stdout
 
 import yaml
 
-from dd2dash0 import cli
+from dart import cli
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "smoke")
 

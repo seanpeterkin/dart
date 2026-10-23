@@ -1,5 +1,5 @@
 """
-Datadog log search syntax -> vendor-neutral log terms (see dd2dash0.core.logs).
+Datadog log search syntax -> vendor-neutral log terms (see dart.core.logs).
 
 Datadog-specific: the tokenizer, `status:` and `@facet:` handling, and `$template` variables.
 Turning terms into Dash0 PromQL matchers and LogTable filters is shared in core.logs.

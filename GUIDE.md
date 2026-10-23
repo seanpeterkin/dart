@@ -1,12 +1,12 @@
-# Expedite migration of assets to Dash0 using migration-tool
+# Expedite migration of assets to Dash0 using DART
 
-migration-tool (the `dd2dash0` CLI) exports Datadog dashboards, monitors and HTTP synthetic tests, converts them to Dash0 dashboards, check rules and synthetic checks that query your OpenTelemetry data, and generates a Terraform module to manage them.
+DART (**D**ashboards, **A**lerts & **R**ules → **T**erraform) exports Datadog dashboards, monitors and HTTP synthetic tests, converts them to Dash0 dashboards, check rules and synthetic checks that query your OpenTelemetry data, and generates a Terraform module to manage them.
 
 ## The workflow
 
 1. **Dual-ship telemetry.** Add a Dash0 exporter next to the Datadog exporter in your OpenTelemetry Collector so both platforms receive the same data.
-2. **Export.** `dd2dash0 export datadog` saves your Datadog dashboards, monitors, synthetic tests and metric metadata as JSON.
-3. **Convert and validate.** `dd2dash0 convert datadog --validate` writes Dash0 dashboards, check rules, synthetic checks, a Terraform module and a migration report, runs every translated query against Dash0, and test-runs each synthetic check once.
+2. **Export.** `dart export datadog` saves your Datadog dashboards, monitors, synthetic tests and metric metadata as JSON.
+3. **Convert and validate.** `dart convert datadog --validate` writes Dash0 dashboards, check rules, synthetic checks, a Terraform module and a migration report, runs every translated query against Dash0, and test-runs each synthetic check once.
 4. **Review.** Work through the report: fix what it flags, adjust the mapping file if names differ, and re-run convert.
 5. **Apply.** `terraform apply` creates everything in Dash0. From here on, dashboards, alerts and synthetic checks change through pull requests.
 6. **Cut over.** Route on-call to Dash0, retire the Datadog monitors and synthetic tests, and remove the Datadog exporter from the Collector.
@@ -66,8 +66,8 @@ DASH0_DATASET=default
 Run the tool with the wrapper script or as a Python module; both take the same arguments:
 
 ```bash
-./dd2dash0.sh --help
-python3 -m dd2dash0 --help
+./dart.sh --help
+python3 -m dart --help
 ```
 
 Keep `.env` out of version control. The generated output, by contrast, is meant to be committed: it becomes the source of truth for your Dash0 dashboards and alerts.
@@ -77,7 +77,7 @@ Keep `.env` out of version control. The generated output, by contrast, is meant 
 `export` saves a self-contained bundle: one JSON file per dashboard, all matching monitors, and the Datadog type (count, gauge, distribution) of every metric they reference. The type decides how each query is translated, so always convert from a fresh export.
 
 ```bash
-./dd2dash0.sh export datadog --out datadog-export \
+./dart.sh export datadog --out datadog-export \
   --dashboard-filter "payments" \
   --dashboard-filter "checkout" \
   --dashboard-id abc-123-xyz,def-456-uvw \
@@ -106,7 +106,7 @@ Migrating one team at a time keeps each report small enough to review. The bundl
 `convert` turns the bundle into Dash0 assets. With `--validate`, it also sends every translated query to the Dash0 query API and records whether it parsed and returned data.
 
 ```bash
-./dd2dash0.sh convert datadog --bundle datadog-export --out dash0 --dataset production --validate
+./dart.sh convert datadog --bundle datadog-export --out dash0 --dataset production --validate
 ```
 
 It writes:
@@ -126,7 +126,7 @@ Dashboards land in a `/Migrated from Datadog` folder in Dash0. Each check rule c
 To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps:
 
 ```bash
-./dd2dash0.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
+./dart.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
 ```
 
 Run validation after the Dash0 exporter has been sending data for at least an hour. Queries over metrics that have no data yet show as empty, which is easy to confuse with a naming problem.
@@ -192,7 +192,7 @@ terraform apply
 `compare` checks that a migrated alert sees the same numbers as the Datadog monitor it replaces. `--validate` proves a query runs; `compare` proves it returns the right values.
 
 ```bash
-./dd2dash0.sh compare datadog --out dash0
+./dart.sh compare datadog --out dash0
 ```
 
 For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same clock-aligned window, then prints both values per group with the difference:
@@ -272,7 +272,7 @@ apm_operations:
 ```
 
 ```bash
-./dd2dash0.sh convert datadog --bundle datadog-export --out dash0 --mapping mapping.yaml --validate
+./dart.sh convert datadog --bundle datadog-export --out dash0 --mapping mapping.yaml --validate
 ```
 
 **Mapping file reference**
@@ -390,4 +390,4 @@ Expect these differences between the two platforms:
 | `DD_API_KEY`, `DD_APP_KEY` | export, compare | Datadog read access |
 | `DASH0_API_URL`, `DASH0_AUTH_TOKEN` | convert `--validate`, compare, Terraform | Dash0 API access |
 | `DASH0_DATASET` | convert, compare | Target dataset; also the Terraform default unless `--dataset` is given |
-| `DD2DASH0_ENV_FILE` | all | Path to a `.env` file other than `./.env` |
+| `DART_ENV_FILE` | all | Path to a `.env` file other than `./.env` |

@@ -6,11 +6,11 @@ import unittest
 import warnings
 from contextlib import redirect_stdout
 
-from dd2dash0 import cli
-from dd2dash0.sources.datadog.dashboards import DashboardConverter
-from dd2dash0.sources.datadog.mapping import Mapping
-from dd2dash0.sources.datadog import SOURCE
-from dd2dash0.sources.datadog.monitors import convert_message
+from dart import cli
+from dart.sources.datadog.dashboards import DashboardConverter
+from dart.sources.datadog.mapping import Mapping
+from dart.sources.datadog import SOURCE
+from dart.sources.datadog.monitors import convert_message
 
 M = Mapping()
 DATADOG = SOURCE.info

@@ -35,7 +35,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Convert the smoke fixture bundle (no network, no credentials)
-        run: python -m dd2dash0 convert datadog --bundle tests/fixtures/smoke --out "$RUNNER_TEMP/out" --dataset ci
+        run: python -m dart convert datadog --bundle tests/fixtures/smoke --out "$RUNNER_TEMP/out" --dataset ci
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
