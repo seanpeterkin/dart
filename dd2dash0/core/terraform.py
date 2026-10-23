@@ -33,7 +33,7 @@ def _map_lines(entries, indent="    "):
     return [f"{indent}{k.ljust(width)} = {v}" for k, v in entries]
 
 
-def write(out_dir, dashboards, rules, channels, dataset, synthetics=()):
+def write(out_dir, source, dashboards, rules, channels, dataset, synthetics=()):
     """
     dashboards: [(key, filename)]
     rules:      [(key, filename, [channel_keys])]
@@ -70,7 +70,7 @@ provider "dash0" {
 
 variable "notification_secrets" {{
   description = <<-EOT
-    Secrets for the notification channels found in Datadog monitor messages,
+    Secrets for the notification channels found in {source.display} alert messages,
     keyed by channel key (see notification_channels.tf). Slack: webhook URL,
     PagerDuty: integration key, Opsgenie: API key, webhook/Teams: URL.
     Channels without a secret are skipped, so `plan` works before you have them.
@@ -136,7 +136,7 @@ variable "synthetic_check_passwords" {{
 ''']
     _w(tf, "check_rules.tf", "\n".join(lines))
 
-    lines = ["locals {", "  # Found in Datadog monitor messages (@slack-..., @pagerduty-..., @email).",
+    lines = ["locals {", f"  # Found in {source.display} alert messages.",
              "  notification_channels = {"]
     lines += _map_lines([(hcl_key(key), f"{{ type = {_hcl_str(c['type'])}, name = {_hcl_str(c['handle'].lstrip('@'))}, "
                                          f"target = {_hcl_str(c['target'])} }}")
@@ -164,7 +164,7 @@ resource "dash0_notification_channel" "migrated" {
 
   notification_channel_yaml = yamlencode({
     kind     = "Dash0NotificationChannel"
-    metadata = { name = "${each.value.name} (from Datadog)" }
+    metadata = { name = "${each.value.name} (from __SOURCE_DISPLAY__)" }
     spec = {
       type      = each.value.type == "teams" ? "teams_webhook" : each.value.type
       config    = jsondecode(local.channel_config_json[each.key])
@@ -173,7 +173,7 @@ resource "dash0_notification_channel" "migrated" {
   })
 }
 ''']
-    _w(tf, "notification_channels.tf", "\n".join(lines))
+    _w(tf, "notification_channels.tf", "\n".join(lines).replace("__SOURCE_DISPLAY__", source.display))
 
     lines = ["locals {", "  # key => YAML file under ../synthetic-checks and the notification channels it routes to",
              "  synthetic_checks = {"]

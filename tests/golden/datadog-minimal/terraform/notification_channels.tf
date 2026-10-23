@@ -1,5 +1,5 @@
 locals {
-  # Found in Datadog monitor messages (@slack-..., @pagerduty-..., @email).
+  # Found in Datadog alert messages.
   notification_channels = {
   }
 }

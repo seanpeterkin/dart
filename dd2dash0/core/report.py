@@ -6,22 +6,22 @@ from collections import Counter
 ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴", "skipped": "⏭️"}
 
 
-def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_reports=()):
+def write(out_dir, source, dash_reports, rule_reports, channels, validation=None, syn_reports=()):
     validation = validation or {}
     syn_reports = list(syn_reports)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "migration-report.json"), "w") as f:
-        json.dump({"dashboards": dash_reports, "monitors": mon_reports, "synthetics": syn_reports,
+        json.dump({"source": source.key, "dashboards": dash_reports, "alerts": rule_reports, "synthetics": syn_reports,
                    "channels": channels, "validation": validation}, f, indent=2)
 
     widgets = [w for d in dash_reports for w in d["widgets"]]
     wc = Counter(w["status"] for w in widgets)
-    mc = Counter(m["status"] for m in mon_reports)
-    L = ["# Datadog → Dash0 migration report", ""]
+    mc = Counter(m["status"] for m in rule_reports)
+    L = [f"# {source.display} → Dash0 migration report", ""]
     L += ["| | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |", "|---|---|---|---|---|",
           f"| Dashboards | {len(dash_reports)} | | | |",
           f"| Widgets | {len(widgets)} | {wc['translated']} | {wc['approximated']} | {wc['manual']} |",
-          f"| Monitors | {len(mon_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |"]
+          f"| Alerts | {len(rule_reports)} | {mc['translated']} | {mc['approximated']} | {mc['manual']} |"]
     sc = Counter(e["status"] for e in syn_reports)
     L += [f"| Synthetic tests | {len(syn_reports)} | {sc['translated']} | {sc['approximated']} | {sc['manual']} |", ""]
     if sc["skipped"]:
@@ -36,17 +36,17 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_rep
 
     L += ["## Notification channels", ""]
     if channels:
-        L += ["| Datadog handle | Dash0 channel type | Terraform key |", "|---|---|---|"]
+        L += [f"| {source.display} handle | Dash0 channel type | Terraform key |", "|---|---|---|"]
         for k, c in sorted(channels.items()):
             L.append(f"| `{c['handle']}` | {c['type']} | `{k}` |")
         L += ["", "Set the secrets in `terraform/terraform.tfvars` (see the `.example`).", ""]
     else:
-        L += ["None found in monitor messages.", ""]
+        L += ["None found in alert messages.", ""]
 
-    L += ["## Monitors → check rules", ""]
-    for m in mon_reports:
-        L.append(f"### {ICON[m['status']]} {m['monitor']}")
-        L.append(f"Datadog ({m['type']}): `{m['query']}`  ")
+    L += ["## Alerts → check rules", ""]
+    for m in rule_reports:
+        L.append(f"### {ICON[m['status']]} {m['name']}")
+        L.append(f"{source.display} ({m['type']}): `{m['query']}`  ")
         if m.get("promql"):
             v = validation.get(m.get("promql_validate") or "", {})
             L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")
@@ -56,7 +56,7 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_rep
 
     if syn_reports:
         L += ["## Synthetic tests → synthetic checks", "",
-              "| Test | Datadog type | Status | Dash0 schedule | Test run in Dash0 | Notes |", "|---|---|---|---|---|---|"]
+              f"| Test | {source.display} type | Status | Dash0 schedule | Test run in Dash0 | Notes |", "|---|---|---|---|---|---|"]
         for e in syn_reports:
             d = e.get("dash0") or {}
             sched = f"every {d['interval']} from {', '.join(d['locations'])}" if d else ""
@@ -66,12 +66,12 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_rep
                 run = f"✔ passed ({v['location']}, HTTP {v['status_code']}, {v['duration_ms']} ms)"
             elif v:
                 run = "✖ " + "; ".join(v.get("failed") or [str(v.get("error"))])
-            L.append(f"| {e['test']} | {e['type']} | {ICON[e['status']]} | {sched} | {run} | {'<br>'.join(e['notes'])} |")
+            L.append(f"| {e['name']} | {e['type']} | {ICON[e['status']]} | {sched} | {run} | {'<br>'.join(e['notes'])} |")
         L.append("")
 
     L += ["## Dashboards", ""]
     for d in dash_reports:
-        L.append(f"### {d['title']}  →  `dashboards/{d['file']}`")
+        L.append(f"### {d['name']}  →  `dashboards/{d['file']}`")
         L += ["| Widget | Type | Status | Notes |", "|---|---|---|---|"]
         for w in d["widgets"]:
             notes = "<br>".join(w["notes"]) or ""
@@ -82,7 +82,7 @@ def write(out_dir, dash_reports, mon_reports, channels, validation=None, syn_rep
         L.append("<details><summary>Query translations</summary>\n")
         for w in d["widgets"]:
             for q in w["queries"]:
-                L.append(f"- **{w['widget']}**  \n  DD: `{q['datadog']}`  \n  Dash0: `{q['promql']}`")
+                L.append(f"- **{w['widget']}**  \n  {source.display}: `{q['source']}`  \n  Dash0: `{q['promql']}`")
         L.append("\n</details>\n")
     with open(os.path.join(out_dir, "migration-report.md"), "w") as f:
         f.write("\n".join(L))

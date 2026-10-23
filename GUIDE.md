@@ -5,8 +5,8 @@ migration-tool (the `dd2dash0` CLI) exports Datadog dashboards, monitors and HTT
 ## The workflow
 
 1. **Dual-ship telemetry.** Add a Dash0 exporter next to the Datadog exporter in your OpenTelemetry Collector so both platforms receive the same data.
-2. **Export.** `dd2dash0 export` saves your Datadog dashboards, monitors, synthetic tests and metric metadata as JSON.
-3. **Convert and validate.** `dd2dash0 convert --validate` writes Dash0 dashboards, check rules, synthetic checks, a Terraform module and a migration report, runs every translated query against Dash0, and test-runs each synthetic check once.
+2. **Export.** `dd2dash0 export datadog` saves your Datadog dashboards, monitors, synthetic tests and metric metadata as JSON.
+3. **Convert and validate.** `dd2dash0 convert datadog --validate` writes Dash0 dashboards, check rules, synthetic checks, a Terraform module and a migration report, runs every translated query against Dash0, and test-runs each synthetic check once.
 4. **Review.** Work through the report: fix what it flags, adjust the mapping file if names differ, and re-run convert.
 5. **Apply.** `terraform apply` creates everything in Dash0. From here on, dashboards, alerts and synthetic checks change through pull requests.
 6. **Cut over.** Route on-call to Dash0, retire the Datadog monitors and synthetic tests, and remove the Datadog exporter from the Collector.
@@ -77,7 +77,7 @@ Keep `.env` out of version control. The generated output, by contrast, is meant 
 `export` saves a self-contained bundle: one JSON file per dashboard, all matching monitors, and the Datadog type (count, gauge, distribution) of every metric they reference. The type decides how each query is translated, so always convert from a fresh export.
 
 ```bash
-./dd2dash0.sh export --out datadog-export \
+./dd2dash0.sh export datadog --out datadog-export \
   --dashboard-filter "payments" \
   --dashboard-filter "checkout" \
   --dashboard-id abc-123-xyz,def-456-uvw \
@@ -106,7 +106,7 @@ Migrating one team at a time keeps each report small enough to review. The bundl
 `convert` turns the bundle into Dash0 assets. With `--validate`, it also sends every translated query to the Dash0 query API and records whether it parsed and returned data.
 
 ```bash
-./dd2dash0.sh convert --bundle datadog-export --out dash0 --dataset production --validate
+./dd2dash0.sh convert datadog --bundle datadog-export --out dash0 --dataset production --validate
 ```
 
 It writes:
@@ -126,7 +126,7 @@ Dashboards land in a `/Migrated from Datadog` folder in Dash0. Each check rule c
 To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps:
 
 ```bash
-./dd2dash0.sh migrate --out dash0 --monitor-tags team:payments --validate
+./dd2dash0.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
 ```
 
 Run validation after the Dash0 exporter has been sending data for at least an hour. Queries over metrics that have no data yet show as empty, which is easy to confuse with a naming problem.
@@ -192,7 +192,7 @@ terraform apply
 `compare` checks that a migrated alert sees the same numbers as the Datadog monitor it replaces. `--validate` proves a query runs; `compare` proves it returns the right values.
 
 ```bash
-./dd2dash0.sh compare --out dash0
+./dd2dash0.sh compare datadog --out dash0
 ```
 
 For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same clock-aligned window, then prints both values per group with the difference:
@@ -272,7 +272,7 @@ apm_operations:
 ```
 
 ```bash
-./dd2dash0.sh convert --bundle datadog-export --out dash0 --mapping mapping.yaml --validate
+./dd2dash0.sh convert datadog --bundle datadog-export --out dash0 --mapping mapping.yaml --validate
 ```
 
 **Mapping file reference**
@@ -379,10 +379,10 @@ Expect these differences between the two platforms:
 
 | Command | What it does | Flags |
 | --- | --- | --- |
-| `export` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
-| `convert` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0`), `--mapping FILE`, `--dataset NAME`, `--validate` |
-| `migrate` | `export` then `convert` in one run; the bundle goes to `<out>/datadog-export` | All flags of both |
-| `compare` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output) |
+| `export datadog` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
+| `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0`), `--mapping FILE`, `--dataset NAME`, `--validate` |
+| `migrate datadog` | `export` then `convert` in one run; the bundle goes to `<out>/datadog-export` | All flags of both |
+| `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output) |
 
 | Environment variable | Used by | Purpose |
 | --- | --- | --- |

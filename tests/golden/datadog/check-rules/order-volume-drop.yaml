@@ -18,4 +18,4 @@ spec:
         dash0-enabled: 'true'
       labels:
         migrated_from: datadog
-        datadog_monitor_id: '1000005'
+        source_id: '1000005'

@@ -13,7 +13,8 @@ import time
 import requests
 import yaml
 
-from .clients import Dash0, Datadog
+from ...core.dash0 import Dash0
+from .client import Datadog
 from .monitors import _LOG_MON, _METRIC_MON, _secs, window
 
 ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg", "percentile": "avg"}
@@ -87,7 +88,7 @@ def compare(report_path):
         rep = json.load(f)
     dd, d0 = Datadog(), Dash0()
     rows = []
-    for m in rep["monitors"]:
+    for m in rep["alerts"]:
         if not m.get("promql") or m["status"] == "manual":
             continue
         q = m["query"]
@@ -97,14 +98,14 @@ def compare(report_path):
             else:
                 mm = _METRIC_MON.match(q)
                 if not mm:
-                    rows.append((m["monitor"], "(change/anomaly monitor: not spot-checked)", {}, {}))
+                    rows.append((m["name"], "(change/anomaly monitor: not spot-checked)", {}, {}))
                     continue
                 ddv, at = _dd_metric(dd, mm.group("expr"), mm.group("tagg"), window(mm.group("win")))
             d0v = _d0(d0, m["promql"], at)
         except Exception as e:  # noqa: BLE001
-            rows.append((m["monitor"], f"error: {e}", {}, {}))
+            rows.append((m["name"], f"error: {e}", {}, {}))
             continue
-        rows.append((m["monitor"], "", ddv, d0v))
+        rows.append((m["name"], "", ddv, d0v))
 
     for name, note, ddv, d0v in rows:
         print(f"\n{name}")
@@ -134,7 +135,7 @@ def compare_synthetics(report_path):
     out_dir = os.path.dirname(report_path)
     print("\nSynthetic tests (Datadog latest result vs. Dash0 test run now)")
     for e in tests:
-        print(f"\n{e['test']}")
+        print(f"\n{e['name']}")
         latest = {}
         for r in dd.synthetic_results(e["id"]):
             loc = r.get("probe_dc", "?")

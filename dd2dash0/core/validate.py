@@ -1,0 +1,66 @@
+"""--validate: check every translated query against Dash0 and test-run every synthetic check."""
+import re
+
+from .dash0 import Dash0
+
+
+def _for_validation(expr):
+    e = re.sub(r"\s*(>=|<=|>|<|==|!=)\s*\$__threshold\s*$", "", expr)
+    e = e.replace("$__interval", "5m").replace("$__rate_interval", "5m").replace("$__range", "1h")
+    e = re.sub(r",\s*\$\w+", "", e)
+    e = re.sub(r"\{\s*\$\w+\s*,?\s*", "{", e)
+    return e
+
+
+def queries(dash_reports, rule_reports):
+    """Run each distinct PromQL expression once; returns {expression: result}."""
+    d0 = Dash0()
+    results = {}
+
+    def check(expr):
+        v = _for_validation(expr)
+        if v not in results:
+            ok, n, err = d0.query(v)
+            results[v] = {"result": "error" if not ok else ("data" if n else "empty"), "series": n, "error": err}
+        return v
+
+    print("\nValidating translated PromQL against Dash0 ...")
+    for d in dash_reports:
+        for w in d["widgets"]:
+            for q in w["queries"]:
+                if not q["promql"].startswith("LogTable"):
+                    q["validate"] = check(q["promql"])
+    for m in rule_reports:
+        if m.get("promql"):
+            m["promql_validate"] = check(m["promql"])
+    for k, v in results.items():
+        if v["result"] == "error":
+            print(f"  ✖ {v['error']}\n    {k}")
+    return results
+
+
+def synthetic_checks(syn_reports, docs):
+    """Run each converted check once through Dash0's test endpoint, without creating it."""
+    if not docs:
+        return
+    d0 = Dash0()
+    print("Test-running converted synthetic checks in Dash0 ...")
+    for e in syn_reports:
+        doc = docs.get(e.get("file"))
+        if not doc:
+            continue
+        att, err = d0.test_synthetic_check(doc)
+        if err:
+            e["validation"] = {"result": "error", "error": err}
+        else:
+            failed = [f.get("explanation", "") for f in att.get("failedCriticalAssertions") or []]
+            e["validation"] = {
+                "result": "passed" if not failed and not att.get("errorType") else "failed",
+                "location": att.get("location"), "status_code": att.get("statusCode"),
+                "duration_ms": round((att.get("duration") or 0) / 1e6),
+                "passed": len(att.get("passedCriticalAssertions") or []), "failed": failed,
+                "error": att.get("errorMessage") or att.get("errorType")}
+        v = e["validation"]
+        print(f"  {'✔' if v['result'] == 'passed' else '✖'} {e['name']}: {v['result']}"
+              + (f" ({v['location']}, HTTP {v['status_code']}, {v['duration_ms']} ms)" if v.get("location") else "")
+              + ("".join(f"\n      {x}" for x in v.get("failed") or []) if v["result"] != "passed" else ""))

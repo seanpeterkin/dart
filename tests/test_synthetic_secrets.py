@@ -32,7 +32,7 @@ class SyntheticBasicAuthTest(unittest.TestCase):
             json.dump(test, f)
         cls.out = os.path.join(cls.tmp.name, "out")
         with redirect_stdout(io.StringIO()):
-            cli.main(["convert", "--bundle", bundle, "--out", cls.out])
+            cli.main(["convert", "datadog", "--bundle", bundle, "--out", cls.out])
         with open(os.path.join(cls.out, "migration-report.json")) as f:
             cls.entry = json.load(f)["synthetics"][0]
 

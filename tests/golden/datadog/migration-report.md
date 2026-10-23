@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
 | Widgets | 21 | 10 | 3 | 8 |
-| Monitors | 10 | 6 | 0 | 4 |
+| Alerts | 10 | 6 | 0 | 4 |
 | Synthetic tests | 6 | 2 | 1 | 2 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
@@ -24,7 +24,7 @@ Legend: ✅ same semantics · 🟡 works, small semantic difference noted · �
 
 Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
-## Monitors → check rules
+## Alerts → check rules
 
 ### ✅ High CPU on {{host.name}}
 Datadog (metric alert): `avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90`  
@@ -104,31 +104,31 @@ Dash0: `sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$
 <details><summary>Query translations</summary>
 
 - **Host CPU and load**  
-  DD: `avg:system.cpu.user{$env} by {host}`  
+  Datadog: `avg:system.cpu.user{$env} by {host}`  
   Dash0: `100 * avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env})`
 - **Host CPU and load**  
-  DD: `avg:system.load.1{$env}`  
+  Datadog: `avg:system.load.1{$env}`  
   Dash0: `avg ({otel_metric_name="system.cpu.load_average.1m", $env})`
 - **Order conversion %**  
-  DD: `100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()`  
+  Datadog: `100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()`  
   Dash0: `((100) * (sum (increase({otel_metric_name="checkout.orders.count", $env}[$__interval])))) / (sum (increase({otel_metric_name="checkout.requests.count", $env}[$__interval])))`
 - **Top endpoints by hits**  
-  DD: `top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()`  
+  Datadog: `top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()`  
   Dash0: `topk(10, sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval])))`
 - **p95 latency by service**  
-  DD: `lat  where lat = p95:trace.http.server.request{$service,env:prod} by {service}`  
+  Datadog: `lat  where lat = p95:trace.http.server.request{$service,env:prod} by {service}`  
   Dash0: `histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", $service, deployment_environment_name="prod"}[$__interval])))`
 - **p95 latency by service**  
-  DD: `week_before(lat_lw)  where lat = p95:trace.http.server.request{$service,env:prod} by {service}; lat_lw = p95:trace.http.server.request{$service,env:prod} by {service}`  
+  Datadog: `week_before(lat_lw)  where lat = p95:trace.http.server.request{$service,env:prod} by {service}; lat_lw = p95:trace.http.server.request{$service,env:prod} by {service}`  
   Dash0: `histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", $service, deployment_environment_name="prod"}[$__interval] offset 1w)))`
 - **Request duration**  
-  DD: `d  where d = avg:checkout.request.duration{$env}`  
+  Datadog: `d  where d = avg:checkout.request.duration{$env}`  
   Dash0: `histogram_avg(sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))`
 - **Error logs by service**  
-  DD: `logs: status:error env:$env.value -"health check"`  
+  Datadog: `logs: status:error env:$env.value -"health check"`  
   Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*", $env}[$__interval]))`
 - **Checkout errors**  
-  DD: `logs: service:checkout (status:error OR status:warn) @http.status_code:5* "timeout"`  
+  Datadog: `logs: service:checkout (status:error OR status:warn) @http.status_code:5* "timeout"`  
   Dash0: `LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]`
 
 </details>
@@ -147,16 +147,16 @@ Dash0: `sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$
 <details><summary>Query translations</summary>
 
 - **Usable memory %**  
-  DD: `avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}`  
+  Datadog: `avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}`  
   Dash0: `avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"free|cached|buffered", k8s_cluster_name=~"(?i)edge-1"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)edge-1"}))`
 - **Network in (bytes/s)**  
-  DD: `sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}`  
+  Datadog: `sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}`  
   Dash0: `sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))`
 - **Error ratio**  
-  DD: `e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()`  
+  Datadog: `e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()`  
   Dash0: `(sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))`
 - **Queue depth change**  
-  DD: `avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)`  
+  Datadog: `avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)`  
   Dash0: `avg by (k8s_namespace_name) (max_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[60s]))`
 
 </details>

@@ -1,5 +1,5 @@
 locals {
-  # Found in Datadog monitor messages (@slack-..., @pagerduty-..., @email).
+  # Found in Datadog alert messages.
   notification_channels = {
     oncall_example_com        = { type = "email_v2", name = "oncall@example.com", target = "oncall@example.com" }
     opsgenie_payments         = { type = "opsgenie", name = "opsgenie-payments", target = "payments" }

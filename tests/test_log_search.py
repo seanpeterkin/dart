@@ -1,8 +1,8 @@
 """Datadog log search translation. vlad-dash0/migration-tool#3, group 2."""
 import unittest
 
-from dd2dash0.logs import logs_selector, logtable_filters, tokenize
-from dd2dash0.mapping import Mapping
+from dd2dash0.sources.datadog.logs import logs_selector, logtable_filters, tokenize
+from dd2dash0.sources.datadog.mapping import Mapping
 
 M = Mapping()
 

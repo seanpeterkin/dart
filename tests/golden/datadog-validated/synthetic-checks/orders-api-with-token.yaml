@@ -9,7 +9,7 @@ spec:
     name: Orders API with token
   labels:
     migrated_from: datadog
-    datadog_test_id: aaa-bbb-002
+    source_id: aaa-bbb-002
     team: orders
   notifications:
     channels: []

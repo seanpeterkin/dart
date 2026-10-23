@@ -1,10 +1,10 @@
 """Datadog monitors -> Dash0 check rules (PrometheusRule format, one group / one rule)."""
 import re
 
+from ...core import assets
+from ...core.promql import to_label
 from . import ddquery as dq
-from .dashboards import slug
 from .logs import logs_selector
-from .mapping import to_label
 
 _METRIC_MON = re.compile(
     r"^\s*(?P<tagg>avg|sum|min|max|last|percentile)\((?P<win>last_\w+)\)\s*:\s*(?P<expr>.+?)\s*"
@@ -68,15 +68,15 @@ def convert_message(msg, mapping, warning=None):
 
 
 class MonitorConverter:
-    def __init__(self, mapping, metric_types, dataset=None):
+    def __init__(self, mapping, metric_types, source):
         self.mapping = mapping
         self.metric_types = metric_types
-        self.dataset = dataset
+        self.source = source
 
     def convert(self, mon):
         """-> (rule_doc or None, report_entry)"""
         name = mon.get("name", "untitled")
-        entry = {"monitor": name, "id": mon.get("id"), "type": mon.get("type"), "query": mon.get("query"),
+        entry = {"name": name, "id": mon.get("id"), "type": mon.get("type"), "query": mon.get("query"),
                  "status": "translated", "notes": [], "promql": None, "channels": parse_handles(mon.get("message"))}
         if mon.get("type") not in SUPPORTED_TYPES:
             entry["status"] = "manual"
@@ -106,47 +106,20 @@ class MonitorConverter:
             if opts.get(k):
                 entry["notes"].append(f"option `{k}={opts[k]}` not carried over; review in Dash0")
 
-        annotations = {
-            "summary": convert_message(name, self.mapping) or plain_name(name),
-            "description": (convert_message(mon.get("message"), self.mapping, warn)
-                            or convert_message(name, self.mapping) or plain_name(name)),
-            "dash0-threshold-critical": _num(crit),
-            "dash0-enabled": "false" if status == "manual" else "true",
-        }
-        if warn is not None:
-            annotations["dash0-threshold-degraded"] = _num(warn)
-        labels = {"migrated_from": "datadog", "datadog_monitor_id": str(mon.get("id", ""))}
+        labels = {}
         for t in mon.get("tags") or []:
             if ":" in t:
                 k, v = t.split(":", 1)
                 labels[to_label(k)] = v
-        rule_name = slug(name)
-        # Dash0: windows > 70m need an evaluation interval >= 5m
-        longest = max([_secs(d) for d in re.findall(r"\[(\d+[smhdw])(?::[^\]]*)?\]", expr)] or [0])
-        interval = "5m0s" if longest > 70 * 60 else "1m0s"
-        if interval != "1m0s":
-            entry["notes"].append("evaluation interval raised to 5m (Dash0 requires it for windows over 70m)")
-        doc = {
-            "apiVersion": "monitoring.coreos.com/v1",
-            "kind": "PrometheusRule",
-            "metadata": {"name": rule_name},
-            "spec": {"groups": [{
-                # Dash0 shows rules as "<group> - <alert>", so the group names the source
-                "name": "datadog",
-                "interval": interval,
-                "rules": [{
-                    "alert": plain_name(name),
-                    "expr": entry["promql"],
-                    "for": "0s",
-                    "keep_firing_for": "0s",
-                    "annotations": annotations,
-                    "labels": labels,
-                }],
-            }]},
-        }
-        if status == "manual":
-            annotations["description"] = ("[MIGRATION: needs review, created disabled] " + "; ".join(entry["notes"])
-                                           + " | " + annotations["description"])
+        doc, adjustments = assets.check_rule(
+            self.source, name, plain_name(name), entry["promql"],
+            summary=convert_message(name, self.mapping) or plain_name(name),
+            description=(convert_message(mon.get("message"), self.mapping, warn)
+                         or convert_message(name, self.mapping) or plain_name(name)),
+            critical=_num(crit), degraded=_num(warn) if warn is not None else None,
+            labels=labels, source_id=mon.get("id", ""),
+            review_notes=list(entry["notes"]) if status == "manual" else None)
+        entry["notes"].extend(adjustments)
         return doc, entry
 
     def _expr(self, mon):

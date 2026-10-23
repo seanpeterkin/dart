@@ -9,7 +9,7 @@ spec:
     name: Checkout API health
   labels:
     migrated_from: datadog
-    datadog_test_id: aaa-bbb-001
+    source_id: aaa-bbb-001
     env: prod
     team: checkout
   notifications:
