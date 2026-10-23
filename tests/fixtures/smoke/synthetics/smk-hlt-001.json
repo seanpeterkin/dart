@@ -1,0 +1,40 @@
+{
+  "public_id": "smk-hlt-001",
+  "name": "Web health",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "locations": [
+    "aws:us-east-1",
+    "aws:eu-central-1"
+  ],
+  "tags": [
+    "team:web"
+  ],
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://www.example.com/health"
+    },
+    "assertions": [
+      {
+        "type": "statusCode",
+        "operator": "is",
+        "target": 200
+      },
+      {
+        "type": "responseTime",
+        "operator": "lessThan",
+        "target": 1000
+      }
+    ]
+  },
+  "options": {
+    "tick_every": 300,
+    "retry": {
+      "count": 1,
+      "interval": 500
+    }
+  },
+  "message": "@slack-web-alerts"
+}
