@@ -105,14 +105,16 @@ Migrating one team at a time keeps each report small enough to review. The bundl
 
 `convert` turns the bundle into Dash0 assets. With `--validate`, it also sends every translated query to the Dash0 query API and records whether it parsed and returned data.
 
+**Already migrated with an earlier version?** It wrote to `dash0/`, and your Terraform state is in `dash0/terraform`. Add `--out dash0` to every convert, migrate and compare; the new default, `dash0/datadog/`, would start an empty module and `terraform apply` would create every asset a second time.
+
 ```bash
-./dart.sh convert datadog --bundle datadog-export --out dash0 --dataset production --validate
+./dart.sh convert datadog --bundle datadog-export --dataset production --validate
 ```
 
-It writes:
+It writes to `dash0/datadog/` (change it with `--out DIR`):
 
 ```text
-dash0/
+dash0/datadog/
 ├── dashboards/*.yaml          Perses dashboards, one per Datadog dashboard
 ├── check-rules/*.yaml         one PrometheusRule per Datadog monitor
 ├── synthetic-checks/*.yaml    one Dash0SyntheticCheck per Datadog HTTP test
@@ -123,10 +125,12 @@ dash0/
 
 Dashboards land in a `/Migrated from Datadog` folder in Dash0. Each check rule carries the Datadog monitor id and tags as labels, so you can always trace a rule back to its source.
 
-To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps:
+**One folder per source.** Every source has its own output folder, `dash0/<source>/`, and its own Terraform module. Re-running convert for the same source replaces that source's YAML. Convert refuses, and changes nothing, when `--out` points at a folder that holds another source's output, because the next `terraform apply` there would destroy the other source's assets in Dash0. It also refuses a folder with converted YAML or Terraform files but no `migration-report.json`, or with a report that does not name its source (output of the older `dd2dash0`), since it cannot tell which source wrote them.
+
+To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps. It writes the bundle to `<out>/datadog-export` and the output to `--out` (default `dash0/datadog/`):
 
 ```bash
-./dart.sh migrate datadog --out dash0 --monitor-tags team:payments --validate
+./dart.sh migrate datadog --monitor-tags team:payments --validate
 ```
 
 Run validation after the Dash0 exporter has been sending data for at least an hour. Queries over metrics that have no data yet show as empty, which is easy to confuse with a naming problem.
@@ -135,7 +139,7 @@ For synthetic tests, `--validate` sends each converted check to Dash0's test end
 
 ## Step 3: Review the migration report
 
-Open `dash0/migration-report.md`. It opens with totals, then lists every monitor and every widget with its original Datadog query, the PromQL it became, a status, and the validation result.
+Open `dash0/datadog/migration-report.md`. It opens with totals, then lists every monitor and every widget with its original Datadog query, the PromQL it became, a status, and the validation result.
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
@@ -173,7 +177,7 @@ The generated module uses the official `dash0hq/dash0` provider and reads the YA
 | `outputs.tf` | Links to every dashboard, rule and synthetic check created |
 
 ```bash
-cd dash0/terraform
+cd dash0/datadog/terraform
 export DASH0_API_URL=https://api.<region>.aws.dash0.com
 export DASH0_AUTH_TOKEN=auth_...
 terraform init
@@ -185,14 +189,14 @@ terraform apply
 
 **State and CI.** Before the first real apply, add a remote backend (S3, GCS, Terraform Cloud) so the team shares state, and run `plan` on pull requests and `apply` on merge. After that, change dashboards and alerts through the repository, not the Dash0 UI, or the next apply will revert the UI edits.
 
-**Not using Terraform?** The same YAML works with the Dash0 CLI: `dash0 apply -f dash0/dashboards/`, `dash0 apply -f dash0/check-rules/` and `dash0 apply -f dash0/synthetic-checks/`.
+**Not using Terraform?** The same YAML works with the Dash0 CLI: `dash0 apply -f dash0/datadog/dashboards/`, `dash0 apply -f dash0/datadog/check-rules/` and `dash0 apply -f dash0/datadog/synthetic-checks/`.
 
 ## Optional: spot-check alerts with compare
 
 `compare` checks that a migrated alert sees the same numbers as the Datadog monitor it replaces. `--validate` proves a query runs; `compare` proves it returns the right values.
 
 ```bash
-./dart.sh compare datadog --out dash0
+./dart.sh compare datadog
 ```
 
 For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same clock-aligned window, then prints both values per group with the difference:
@@ -272,7 +276,7 @@ apm_operations:
 ```
 
 ```bash
-./dart.sh convert datadog --bundle datadog-export --out dash0 --mapping mapping.yaml --validate
+./dart.sh convert datadog --bundle datadog-export --mapping mapping.yaml --validate
 ```
 
 **Mapping file reference**
@@ -380,9 +384,9 @@ Expect these differences between the two platforms:
 | Command | What it does | Flags |
 | --- | --- | --- |
 | `export datadog` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
-| `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0`), `--mapping FILE`, `--dataset NAME`, `--validate` |
-| `migrate datadog` | `export` then `convert` in one run; the bundle goes to `<out>/datadog-export` | All flags of both |
-| `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output) |
+| `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0/datadog`), `--mapping FILE`, `--dataset NAME`, `--validate` |
+| `migrate datadog` | `export` then `convert` in one run; output to `--out` (default `dash0/datadog`), the bundle to `<out>/datadog-export` | All flags of both |
+| `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output, default `dash0/datadog`) |
 
 | Environment variable | Used by | Purpose |
 | --- | --- | --- |

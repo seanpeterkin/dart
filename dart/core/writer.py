@@ -1,4 +1,5 @@
 """Write a source's ConvertResult as Dash0 YAML, Terraform and a migration report."""
+import json
 import os
 
 import yaml
@@ -7,6 +8,80 @@ from . import report, terraform, validate as validation
 from .assets import slug
 
 KINDS = (("dashboards", "dashboard"), ("check-rules", "alert"), ("synthetic-checks", "synthetic"))
+MARKER = report.JSON_NAME   # its `source` field records which source wrote the directory
+PENDING = "pending"         # only in the marker write() puts down first; the full report drops it
+
+
+def default_out(key):
+    """Default convert output: one directory per source, so two sources never share a Terraform module."""
+    return os.path.join("dash0", key)
+
+
+class OutputConflict(Exception):
+    """The output directory holds converted output this source must not overwrite."""
+
+
+def _converted_files(out):
+    """Files a convert writes and a later convert deletes or rewrites."""
+    found = []
+    for sub, ext in [(s, ".yaml") for s, _ in KINDS] + [("terraform", ".tf")]:
+        d = os.path.join(out, sub)
+        if os.path.isdir(d):
+            found += [os.path.join(sub, f) for f in sorted(os.listdir(d)) if f.endswith(ext)]
+    return found
+
+
+def _fresh(source):
+    return f"Give each source its own --out (the default for `{source.key}` is {default_out(source.key)})."
+
+
+def _owned_report(marker, source):
+    """The report at `marker`; raises OutputConflict unless it is readable and records a source."""
+    try:
+        with open(marker) as f:
+            doc = json.load(f)
+    except (OSError, ValueError) as e:
+        raise OutputConflict(f"cannot read the source from {marker} ({e}). {_fresh(source)}") from None
+    owner = doc.get("source") if isinstance(doc, dict) else None
+    if not isinstance(owner, str) or not owner:
+        raise OutputConflict(f"{marker} does not record which source wrote {os.path.dirname(marker)}. {_fresh(source)}")
+    return doc
+
+
+def check_target(out, source):
+    """Raise OutputConflict unless `out` is empty of converted output or holds `source`'s own."""
+    marker = os.path.join(out, MARKER)
+    if not os.path.exists(marker):
+        found = _converted_files(out)
+        if found:
+            raise OutputConflict(
+                f"{out} already holds converted output ({found[0]}, ...) but no {MARKER} saying which source "
+                f"wrote it, so converting `{source.key}` there could delete another source's assets. {_fresh(source)}")
+        return
+    owner = _owned_report(marker, source)["source"]
+    if owner != source.key:
+        raise OutputConflict(
+            f"{out} holds converted `{owner}` output; converting `{source.key}` there would delete it "
+            f"(and the next `terraform apply` would destroy the `{owner}` assets in Dash0). {_fresh(source)}")
+
+
+def check_report(out, source):
+    """Raise OutputConflict unless `out` holds a finished convert of `source` (what compare reads)."""
+    marker = os.path.join(out, MARKER)
+    if not os.path.exists(marker):
+        raise OutputConflict(f"no {MARKER} in {out}; run `convert {source.key}` first or pass its --out.")
+    doc = _owned_report(marker, source)
+    if doc["source"] != source.key:
+        raise OutputConflict(f"{out} holds converted `{doc['source']}` output, not `{source.key}`; pass the "
+                             f"--out `{source.key}` was converted to (default {default_out(source.key)}).")
+    if PENDING in doc:
+        raise OutputConflict(f"the last convert into {out} did not finish; re-run `convert {source.key}`.")
+
+
+def _claim(out, source):
+    """Mark `out` as `source`'s before anything in it changes, so a run that dies partway can be re-run."""
+    os.makedirs(out, exist_ok=True)
+    report.write_json(out, {"source": source.key, PENDING: True})
 
 
 def _yaml(path, doc):
@@ -64,6 +139,8 @@ def _write_kind(assets, out, subdir, label, channels):
 
 
 def write(result, source, out, dataset=None, run_validation=False):
+    check_target(out, source)
+    _claim(out, source)
     for sub, _ in KINDS:
         os.makedirs(os.path.join(out, sub), exist_ok=True)
         for f in os.listdir(os.path.join(out, sub)):

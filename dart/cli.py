@@ -2,11 +2,14 @@
 DART (Dashboards, Alerts & Rules -> Terraform): migrate dashboards, alerts and HTTP synthetic
 tests to Dash0, as Terraform.
 
-  dart migrate <source> --out dash0/ --validate          export + convert + validate in one go
+  dart migrate <source> --validate                       export + convert + validate in one go
   dart export  <source> --out bundle/                    download assets from the source tool
-  dart convert <source> --bundle bundle/ --out dash0/    write dashboards, check rules, synthetic
+  dart convert <source> --bundle bundle/                 write dashboards, check rules, synthetic
                                                              checks, Terraform and a migration report
-  dart compare <source> --out dash0/                     spot-check migrated alerts: source vs Dash0
+  dart compare <source>                                  spot-check migrated alerts: source vs Dash0
+
+Converted output goes to dash0/<source>/ (--out DIR to change it); migrate puts the bundle in
+<out>/<source>-export. Convert refuses a directory that holds another source's output.
 
 Sources: datadog
 
@@ -33,6 +36,7 @@ def cmd_convert(source, args):
 
 
 def cmd_migrate(source, args):
+    writer.check_target(args.out, source.info)   # fail before a long export, not after it
     args.bundle = os.path.join(args.out, f"{source.info.key}-export")
     print(f"Exporting from {source.info.display}")
     source.export(args, args.bundle)
@@ -41,6 +45,7 @@ def cmd_migrate(source, args):
 
 
 def cmd_compare(source, args):
+    writer.check_report(args.out, source.info)
     source.compare(args, args.out)
 
 
@@ -72,14 +77,15 @@ def build_parser():
                 source.add_export_args(sp)
             elif cmd == "convert":
                 sp.add_argument("--bundle", default=f"{key}-export")
-                sp.add_argument("--out", default="dash0")
+                sp.add_argument("--out", default=writer.default_out(key))
                 _convert_args(sp, source)
             elif cmd == "migrate":
-                sp.add_argument("--out", default="dash0")
+                sp.add_argument("--out", default=writer.default_out(key),
+                                help=f"the convert output directory; the bundle goes in <out>/{key}-export")
                 source.add_export_args(sp)
                 _convert_args(sp, source)
             else:
-                sp.add_argument("--out", default="dash0", help="the convert output directory")
+                sp.add_argument("--out", default=writer.default_out(key), help="the convert output directory")
     return p
 
 
@@ -87,7 +93,10 @@ def main(argv=None):
     load_env()
     args = build_parser().parse_args(argv)
     handler = {"migrate": cmd_migrate, "export": cmd_export, "convert": cmd_convert, "compare": cmd_compare}[args.cmd]
-    handler(sources.get(args.source), args)
+    try:
+        handler(sources.get(args.source), args)
+    except writer.OutputConflict as e:
+        raise SystemExit(f"dart: error: {e}") from None
 
 
 if __name__ == "__main__":
