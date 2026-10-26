@@ -181,7 +181,9 @@ class GoldenConvertTest(unittest.TestCase):
         self.assertEqual(got["terraform/variables.tf"], golden.replace(b'"golden"', b'"default"'))
 
     def test_stale_yaml_removed_other_files_kept(self):
+        # a re-run over the same source's output; an unmarked directory is refused (test_per_source_output)
         out = os.path.join(self.tmp, "out")
+        run_convert(FIXTURES, out)
         for rel in ("dashboards/stale.yaml", "check-rules/keep.txt"):
             os.makedirs(os.path.join(out, os.path.dirname(rel)), exist_ok=True)
             with open(os.path.join(out, rel), "w") as f:

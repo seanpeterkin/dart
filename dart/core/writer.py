@@ -1,4 +1,5 @@
 """Write a source's ConvertResult as Dash0 YAML, Terraform and a migration report."""
+import json
 import os
 
 import yaml
@@ -7,6 +8,51 @@ from . import report, terraform, validate as validation
 from .assets import slug
 
 KINDS = (("dashboards", "dashboard"), ("check-rules", "alert"), ("synthetic-checks", "synthetic"))
+MARKER = report.JSON_NAME   # its `source` field records which source wrote the directory
+
+
+def default_out(key):
+    """Default convert output: one directory per source, so two sources never share a Terraform module."""
+    return os.path.join("dash0", key)
+
+
+class OutputConflict(Exception):
+    """The output directory holds converted output this source must not overwrite."""
+
+
+def _converted_files(out):
+    """Files a convert writes and a later convert deletes or rewrites."""
+    found = []
+    for sub, ext in [(s, ".yaml") for s, _ in KINDS] + [("terraform", ".tf")]:
+        d = os.path.join(out, sub)
+        if os.path.isdir(d):
+            found += [os.path.join(sub, f) for f in sorted(os.listdir(d)) if f.endswith(ext)]
+    return found
+
+
+def check_target(out, source):
+    """Raise OutputConflict unless `out` is empty of converted output or holds `source`'s own."""
+    marker = os.path.join(out, MARKER)
+    fresh = f"Give each source its own --out (the default for `{source.key}` is {default_out(source.key)})."
+    if not os.path.exists(marker):
+        found = _converted_files(out)
+        if found:
+            raise OutputConflict(
+                f"{out} already holds converted output ({found[0]}, ...) but no {MARKER} saying which source "
+                f"wrote it, so converting `{source.key}` there could delete another source's assets. {fresh}")
+        return
+    try:
+        with open(marker) as f:
+            owner = json.load(f).get("source")
+    except (OSError, ValueError, AttributeError) as e:
+        raise OutputConflict(f"cannot read the source from {marker} ({e}). {fresh}") from None
+    if owner == source.key:
+        return
+    if not isinstance(owner, str) or not owner:
+        raise OutputConflict(f"{marker} does not record which source wrote {out}. {fresh}")
+    raise OutputConflict(
+        f"{out} holds converted `{owner}` output; converting `{source.key}` there would delete it "
+        f"(and the next `terraform apply` would destroy the `{owner}` assets in Dash0). {fresh}")
 
 
 def _yaml(path, doc):
@@ -64,6 +110,7 @@ def _write_kind(assets, out, subdir, label, channels):
 
 
 def write(result, source, out, dataset=None, run_validation=False):
+    check_target(out, source)
     for sub, _ in KINDS:
         os.makedirs(os.path.join(out, sub), exist_ok=True)
         for f in os.listdir(os.path.join(out, sub)):
