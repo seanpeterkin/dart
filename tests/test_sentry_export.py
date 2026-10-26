@@ -7,6 +7,10 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -149,7 +153,7 @@ class ExportTest(unittest.TestCase):
         self.export(FakeClient())
         self.assertEqual(files(self.out), {"dashboards/7.json", "dashboards/12.json", "detectors.json",
                                            "workflows.json", "projects.json", "members.json", "teams.json",
-                                           "export.json"})
+                                           "export.json", ".dart-sentry-bundle"})
         self.assertEqual([d["id"] for d in self.load("detectors.json")], ["9", "10", "15"])
         self.assertEqual([d["id"] for d in self.load("workflows.json")], ["3", "20"])
         self.assertEqual([d["id"] for d in self.load("teams.json")], ["8", "40"])
@@ -195,7 +199,7 @@ class ExportTest(unittest.TestCase):
         self.export(FakeClient())
         self.export(FakeClient(members=None), "--no-detectors")
         self.assertEqual(files(self.out), {"dashboards/7.json", "dashboards/12.json", "projects.json",
-                                           "export.json"})
+                                           "export.json", ".dart-sentry-bundle"})
 
     def test_empty_members_is_written_as_empty(self):
         self.export(FakeClient(members=[]))
@@ -244,7 +248,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp.name), [])   # no bundle, no evil.json, no leftover temp dir
 
     def staging_dirs(self, root=None):
-        return [n for n in os.listdir(root or self.out) if n.startswith(".staging-")]
+        return [n for n in os.listdir(root or self.out) if n.startswith(".dart-sentry-staging-")]
 
     def assert_failed_export_changes_nothing(self, exc, fake, *argv, around=None):
         self.export(FakeClient())
@@ -296,12 +300,26 @@ class ExportTest(unittest.TestCase):
 
         return mock.patch("dart.sources.sentry.os.replace", flaky), calls
 
+    def test_publish_deletes_export_json_first_for_every_flag_set(self):
+        # the first move into `out` fails: whatever the flags, export.json must already be gone
+        for flags in ((), ("--no-dashboards",), ("--no-detectors",), ("--project", "backend")):
+            for exc, raised in ((OSError(5, "Input/output error"), OSError), (KeyboardInterrupt(), KeyboardInterrupt)):
+                with self.subTest(flags=flags, exc=raised.__name__):
+                    self.export(FakeClient())
+                    patch, calls = self.failing_replace(1, exc)
+                    with patch, self.assertRaises(raised):
+                        self.export(FakeClient(stamp=2), *flags)
+                    self.assertEqual(len(calls), 1)
+                    self.assertFalse(os.path.exists(os.path.join(self.out, "export.json")))
+                    self.assertEqual(self.staging_dirs(), [])
+                    self.assertIn("INCOMPLETE", self.err)
+
     def test_failure_during_publish_marks_bundle_incomplete(self):
         self.export(FakeClient())
-        patch, calls = self.failing_replace(5, OSError(5, "Input/output error"))
+        patch, calls = self.failing_replace(6, OSError(5, "Input/output error"))
         with patch, self.assertRaises(OSError):
             self.export(FakeClient(stamp=2))
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
         self.assertFalse(os.path.exists(os.path.join(self.out, "export.json")))   # reads as incomplete
         self.assertEqual(self.staging_dirs(), [])
         self.assertIn("INCOMPLETE", self.err)
@@ -319,18 +337,20 @@ class ExportTest(unittest.TestCase):
 
     def test_leftover_staging_from_a_crash_is_cleaned(self):
         self.export(FakeClient())
-        crashed = os.path.join(self.out, ".staging-crashed")
+        crashed = os.path.join(self.out, ".dart-sentry-staging-crashed")
         os.makedirs(os.path.join(crashed, "dashboards"))
         with open(os.path.join(crashed, "members.json"), "w") as f:
             f.write("[]")
         self.export(FakeClient())
         self.assertEqual(self.staging_dirs(), [])
-        self.assertIn(".staging-crashed", self.err)
+        self.assertIn(".dart-sentry-staging-crashed", self.err)
 
     def test_unknown_files_are_left_alone_and_reexport_works(self):
         self.export(FakeClient())
-        mine = {".DS_Store": b"x", "dashboards/.DS_Store": b"y", "dashboards/notes.txt": b"mine"}
+        mine = {".DS_Store": b"x", "dashboards/.DS_Store": b"y", "dashboards/notes.txt": b"mine",
+                "notes/todo.md": b"dir", ".staging-mine/keep.txt": b"generic prefix, not ours"}
         for name, data in mine.items():
+            os.makedirs(os.path.dirname(os.path.join(self.out, name)), exist_ok=True)
             with open(os.path.join(self.out, name), "wb") as f:
                 f.write(data)
         self.export(FakeClient(dashboards=[{"id": "12", "title": "Checkout"}]))
@@ -364,6 +384,139 @@ class ExportTest(unittest.TestCase):
         self.export(FakeClient())
         self.export(FakeClient(stamp=2))
         self.assertEqual(os.stat(self.out).st_mode & 0o777, 0o751)
+
+    # ---------------------------------------------------------------- whose directory is this?
+    def write_tree(self, tree, root=None):
+        for name, data in tree.items():
+            path = os.path.join(root or self.out, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+
+    def assert_refused_untouched(self, pattern, *argv):
+        before = snapshot(self.out)
+        with self.assertRaisesRegex(ValueError, pattern):
+            self.export(FakeClient(), *argv)
+        self.assertEqual(snapshot(self.out), before)
+        self.assertEqual(self.staging_dirs(), [])
+
+    def test_refuses_a_datadog_bundle_and_leaves_it_untouched(self):
+        self.write_tree({"dashboards/abc-111-aaa.json": b'{"layout_type": "ordered"}', "monitors.json": b"[]",
+                         "metric-types.json": b"{}", "synthetics/aaa-bbb-001.json": b"{}"})
+        self.assert_refused_untouched("monitors.json")
+
+    def test_refuses_each_foreign_marker(self):
+        for name in ("monitors.json", "metric-types.json", "synthetics/x.json"):
+            with self.subTest(name=name):
+                self.tearDown()
+                self.setUp()
+                self.write_tree({name: b"{}"})
+                self.assert_refused_untouched(name.split("/")[0])
+
+    def test_refuses_another_sources_export_json(self):
+        self.write_tree({"export.json": b'{"version": 1, "source": "datadog", "filters": {}}',
+                         "dashboards/1.json": b"{}"})
+        self.assert_refused_untouched("datadog")
+
+    def test_refuses_dashboards_of_unknown_origin(self):
+        self.write_tree({"dashboards/42.json": b"{}"})   # no export.json, no Sentry marker
+        self.assert_refused_untouched("dashboards")
+
+    def test_accepts_an_incomplete_sentry_bundle(self):
+        self.export(FakeClient())
+        os.remove(os.path.join(self.out, "export.json"))   # what an interrupted publish leaves
+        self.export(FakeClient(dashboards=[{"id": "12", "title": "Checkout"}]))
+        self.assertEqual(self.load("export.json")["source"], "sentry")
+        self.assertEqual(os.listdir(os.path.join(self.out, "dashboards")), ["12.json"])
+
+    def test_accepts_only_our_list_files_without_export_json(self):
+        self.write_tree({"projects.json": b"[]", "members.json": b"[]"})
+        self.export(FakeClient())
+        self.assertEqual(self.load("export.json")["source"], "sentry")
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX symlinks")
+    def test_symlinked_bundle_file_refused_and_target_untouched(self):
+        self.export(FakeClient())
+        target = os.path.join(self.tmp.name, "my-members.json")
+        self.write_tree({"my-members.json": b"mine"}, root=self.tmp.name)
+        os.remove(os.path.join(self.out, "members.json"))
+        os.symlink(target, os.path.join(self.out, "members.json"))
+        with self.assertRaisesRegex(ValueError, "members.json"):
+            self.export(FakeClient(members=None))   # 403: would otherwise remove members.json
+        self.assertTrue(os.path.islink(os.path.join(self.out, "members.json")))
+        with open(target, "rb") as f:
+            self.assertEqual(f.read(), b"mine")
+
+    @unittest.skipUnless(os.name == "posix", "needs POSIX symlinks")
+    def test_symlinked_dashboards_dir_refused_and_target_untouched(self):
+        self.export(FakeClient())
+        target = os.path.join(self.tmp.name, "my-dashboards")
+        self.write_tree({"old.json": b"mine"}, root=target)
+        shutil.rmtree(os.path.join(self.out, "dashboards"))
+        os.symlink(target, os.path.join(self.out, "dashboards"))
+        with self.assertRaisesRegex(ValueError, "dashboards"):
+            self.export(FakeClient(), "--no-dashboards")
+        self.assertTrue(os.path.islink(os.path.join(self.out, "dashboards")))
+        self.assertEqual(snapshot(target), {"old.json": b"mine"})
+
+    # ---------------------------------------------------------------- one export at a time
+    def lock_path(self):
+        return os.path.join(self.out, ".dart-sentry-export.lock")
+
+    def test_concurrent_export_fails_fast(self):
+        self.export(FakeClient())
+        before = snapshot(self.out)
+        with open(self.lock_path(), "w") as f:
+            f.write(str(os.getpid()))   # a live process holds the lock
+        fake = FakeClient()
+        with self.assertRaisesRegex(RuntimeError, re.escape(self.lock_path())):
+            self.export(fake)
+        self.assertEqual(fake.project_args, [])   # failed before fetching anything
+        self.assertTrue(os.path.exists(self.lock_path()))
+        os.remove(self.lock_path())
+        self.assertEqual(snapshot(self.out), before)
+
+    @unittest.skipUnless(os.name == "posix", "PID probing is POSIX-only")
+    def test_stale_lock_of_a_dead_process_is_removed(self):
+        self.export(FakeClient())
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        with open(self.lock_path(), "w") as f:
+            f.write(str(dead.pid))
+        self.export(FakeClient(stamp=2))
+        self.assertFalse(os.path.exists(self.lock_path()))
+        self.assertIn("stale lock", self.err)
+
+    def test_lock_released_after_success_and_failure(self):
+        self.export(FakeClient())
+        self.assertFalse(os.path.exists(self.lock_path()))
+        with self.assertRaises(requests.HTTPError):
+            self.export(FakeClient(fail="teams"))
+        self.assertFalse(os.path.exists(self.lock_path()))
+
+    # ---------------------------------------------------------------- durability
+    @unittest.skipUnless(os.name == "posix", "directory fsync is POSIX-only")
+    def test_published_files_and_directories_fsynced_before_export_json(self):
+        events, real_fsync, real_replace = [], os.fsync, os.replace
+
+        def fsync(fd):
+            events.append(("fsync", os.fstat(fd).st_ino))
+            return real_fsync(fd)
+
+        def replace(src, dst):
+            events.append(("replace", os.path.basename(dst)))
+            return real_replace(src, dst)
+
+        with mock.patch("dart.sources.sentry.os.fsync", fsync), \
+                mock.patch("dart.sources.sentry.os.replace", replace):
+            self.export(FakeClient())
+        synced = [e[1] for e in events if e[0] == "fsync"]
+        for name in files(self.out):   # os.replace keeps the inode, so staged fsyncs count
+            self.assertIn(os.stat(os.path.join(self.out, name)).st_ino, synced, name)
+        last = events.index(("replace", "export.json"))
+        before_export = [e[1] for e in events[:last] if e[0] == "fsync"]
+        self.assertIn(os.stat(self.out).st_ino, before_export)
+        self.assertIn(os.stat(os.path.join(self.out, "dashboards")).st_ino, before_export)
 
     def test_volatile_fields_and_people_stripped(self):
         self.export(FakeClient())
@@ -421,14 +574,15 @@ class ExportTest(unittest.TestCase):
 
     def test_export_json_records_filters(self):
         self.export(FakeClient())
-        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {}})
+        self.assertEqual(self.load("export.json"), {"version": 1, "source": "sentry", "filters": {}})
         self.export(FakeClient(), "--project", "web", "--project", "backend", "--dashboard-id", "12,7",
                     "--dashboard-filter", "Check", "--no-detectors")
-        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {
+        self.assertEqual(self.load("export.json"), {"version": 1, "source": "sentry", "filters": {
             "dashboard_filter": ["Check"], "dashboard_id": ["7", "12"], "no_detectors": True,
             "project": {"slugs": ["backend", "web"], "ids": ["2", "11"]}}})
         self.export(FakeClient(), "--no-dashboards")
-        self.assertEqual(self.load("export.json"), {"version": 1, "filters": {"no_dashboards": True}})
+        self.assertEqual(self.load("export.json"),
+                         {"version": 1, "source": "sentry", "filters": {"no_dashboards": True}})
 
     def test_convert_not_yet_available(self):
         with self.assertRaises(NotImplementedError):
