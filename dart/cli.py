@@ -45,6 +45,7 @@ def cmd_migrate(source, args):
 
 
 def cmd_compare(source, args):
+    writer.check_report(args.out, source.info)
     source.compare(args, args.out)
 
 

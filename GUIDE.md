@@ -105,6 +105,8 @@ Migrating one team at a time keeps each report small enough to review. The bundl
 
 `convert` turns the bundle into Dash0 assets. With `--validate`, it also sends every translated query to the Dash0 query API and records whether it parsed and returned data.
 
+**Already migrated with an earlier version?** It wrote to `dash0/`, and your Terraform state is in `dash0/terraform`. Add `--out dash0` to every convert, migrate and compare; the new default, `dash0/datadog/`, would start an empty module and `terraform apply` would create every asset a second time.
+
 ```bash
 ./dart.sh convert datadog --bundle datadog-export --dataset production --validate
 ```
@@ -123,7 +125,7 @@ dash0/datadog/
 
 Dashboards land in a `/Migrated from Datadog` folder in Dash0. Each check rule carries the Datadog monitor id and tags as labels, so you can always trace a rule back to its source.
 
-**One folder per source.** Every source has its own output folder, `dash0/<source>/`, and its own Terraform module. Re-running convert for the same source replaces that source's YAML. Convert refuses, and changes nothing, when `--out` points at a folder that holds another source's output, because the next `terraform apply` there would destroy the other source's assets in Dash0. It also refuses a folder with converted YAML or Terraform files but no `migration-report.json`, or with a report that does not name its source (output of the older `dd2dash0`), since it cannot tell which source wrote them. Earlier versions wrote to `dash0/`; pass `--out dash0` to keep updating that module.
+**One folder per source.** Every source has its own output folder, `dash0/<source>/`, and its own Terraform module. Re-running convert for the same source replaces that source's YAML. Convert refuses, and changes nothing, when `--out` points at a folder that holds another source's output, because the next `terraform apply` there would destroy the other source's assets in Dash0. It also refuses a folder with converted YAML or Terraform files but no `migration-report.json`, or with a report that does not name its source (output of the older `dd2dash0`), since it cannot tell which source wrote them.
 
 To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps. It writes the bundle to `<out>/datadog-export` and the output to `--out` (default `dash0/datadog/`):
 

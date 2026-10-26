@@ -127,8 +127,17 @@ class PerSourceOutputTest(unittest.TestCase):
             self.assertEqual(fk, os.path.join("dash0", "fake"), cmd)
 
     def test_explicit_out_respected_exactly(self):
-        self.assertEqual(self._parsed_out("convert", "fake", "--out", "dash0"), "dash0")
-        self.assertEqual(self._parsed_out("migrate", "fake", "--out", "elsewhere"), "elsewhere")
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+        self.run_cli("convert", "fake", "--bundle", self.tmp, "--out", "dash0")
+        self.assertEqual(os.listdir(os.path.join("dash0", "dashboards")), ["fake-overview.yaml"])
+        self.assertFalse(os.path.exists(os.path.join("dash0", "fake")))
+        self.run_cli("migrate", "fake", "--out", "elsewhere")
+        self.assertEqual(self.fake.exported, [os.path.join("elsewhere", "fake-export")])
+        self.assertEqual(os.listdir(os.path.join("elsewhere", "dashboards")), ["fake-overview.yaml"])
+        with open(os.path.join("elsewhere", "migration-report.json")) as f:
+            self.assertEqual(json.load(f)["source"], "fake")
 
     def test_defaults_let_two_sources_coexist(self):
         cwd = os.getcwd()
@@ -177,6 +186,78 @@ class PerSourceOutputTest(unittest.TestCase):
         before = tree(out)
         self.assertRefused(lambda: self.datadog(out), "migration-report.json")
         self.assertEqual(tree(out), before)
+
+    def test_non_object_marker_refused(self):
+        for i, text in enumerate(("[]", "null", '"datadog"')):
+            out = os.path.join(self.tmp, f"out{i}")
+            self._write(out, "migration-report.json", text)
+            before = tree(out)
+            self.assertRefused(lambda: self.datadog(out), "migration-report.json")
+            self.assertEqual(tree(out), before, text)
+
+    def test_marker_that_is_a_directory_refused(self):
+        out = os.path.join(self.tmp, "out")
+        self._write(out, "migration-report.json/inside.txt")
+        before = tree(out)
+        self.assertRefused(lambda: self.datadog(out), "migration-report.json")
+        self.assertEqual(tree(out), before)
+        self.assertFalse(os.path.exists(os.path.join(out, "dashboards")))
+
+    # ---- a run that dies partway
+
+    def test_failed_first_run_can_be_rerun(self):
+        out = os.path.join(self.tmp, "out")
+        with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.datadog(out)
+        self.assertTrue(os.listdir(os.path.join(out, "dashboards")))   # it did get partway
+        self.datadog(out)
+        self.assertEqual(tree(out), tree(GOLDEN))
+
+    def test_failed_validation_can_be_rerun(self):
+        out = os.path.join(self.tmp, "out")
+        with self.assertRaises(KeyError):   # --validate without DASH0_API_URL
+            self.datadog(out, "--validate")
+        self.datadog(out)
+        self.assertEqual(tree(out), tree(GOLDEN))
+
+    def test_unfinished_output_still_refuses_another_source(self):
+        out = os.path.join(self.tmp, "out")
+        with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.datadog(out)
+        before = tree(out)
+        self.assertRefused(lambda: self.fake_convert(out), "`datadog`", "`fake`")
+        self.assertEqual(tree(out), before)
+
+    # ---- compare reads only its own source's finished report
+
+    def compare(self, out):
+        with mock.patch.object(sources.SOURCES["datadog"], "compare") as cmp:
+            self.run_cli("compare", "datadog", "--out", out)
+        return cmp
+
+    def test_compare_refuses_another_sources_output(self):
+        out = os.path.join(self.tmp, "out")
+        self.fake_convert(out)
+        with mock.patch.object(sources.SOURCES["datadog"], "compare") as cmp:
+            self.assertRefused(lambda: self.run_cli("compare", "datadog", "--out", out), "`fake`", "`datadog`")
+        cmp.assert_not_called()
+
+    def test_compare_refuses_unfinished_or_missing_report(self):
+        out = os.path.join(self.tmp, "out")
+        with mock.patch.object(sources.SOURCES["datadog"], "compare") as cmp:
+            self.assertRefused(lambda: self.run_cli("compare", "datadog", "--out", out), "migration-report.json")
+            with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.datadog(out)
+            self.assertRefused(lambda: self.run_cli("compare", "datadog", "--out", out), "did not finish")
+        cmp.assert_not_called()
+
+    def test_compare_reads_own_finished_report(self):
+        out = os.path.join(self.tmp, "out")
+        self.datadog(out)
+        self.compare(out).assert_called_once_with(mock.ANY, out)
 
     def test_unrelated_files_are_not_converted_output(self):
         out = os.path.join(self.tmp, "out")

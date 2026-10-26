@@ -8,6 +8,8 @@ DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 das
 
 ## Quick start
 
+**Already migrated with an earlier version?** Add `--out dash0` to the commands below and run Terraform in `dash0/terraform`, where your state is; otherwise the new default `dash0/datadog/` starts an empty module and `terraform apply` creates every asset a second time.
+
 ```bash
 git clone https://github.com/seanpeterkin/dart.git && cd dart
 pip3 install -r requirements.txt
@@ -16,7 +18,7 @@ cp .env.example .env        # fill in Datadog and Dash0 credentials
 cd dash0/datadog/terraform && terraform init && terraform plan
 ```
 
-Each source converts into its own folder, `dash0/<source>/` (here `dash0/datadog/`), with its own Terraform module. DART refuses to convert into a folder that holds another source's output, because the next `terraform apply` there would destroy that source's assets in Dash0. Earlier versions wrote to `dash0/`; pass `--out dash0` to keep updating that module.
+Each source converts into its own folder, `dash0/<source>/` (here `dash0/datadog/`), with its own Terraform module. DART refuses to convert into a folder that holds another source's output, because the next `terraform apply` there would destroy that source's assets in Dash0.
 
 ## Contents
 
