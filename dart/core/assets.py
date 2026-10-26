@@ -93,11 +93,12 @@ def _secs(d):
 
 
 def check_rule(source, name, alert, expr, summary, description, critical, degraded=None,
-               labels=None, source_id="", review_notes=None):
+               labels=None, source_id="", review_notes=None, enabled=True):
     """A PrometheusRule with one group and one rule, as Dash0 and its Terraform provider expect.
 
     `expr` already ends with `<comparison> $__threshold`. `review_notes` (when given) means the
     translation needs a human: the rule is created disabled and the notes lead its description.
+    `enabled=False` creates the rule disabled without review text (it was disabled in the source).
     Returns (doc, notes) where notes are adjustments the caller should report."""
     notes = []
     # Dash0: windows over 70 minutes need an evaluation interval of at least 5 minutes
@@ -109,7 +110,7 @@ def check_rule(source, name, alert, expr, summary, description, critical, degrad
         "summary": summary,
         "description": description,
         "dash0-threshold-critical": critical,
-        "dash0-enabled": "false" if review_notes is not None else "true",
+        "dash0-enabled": "false" if review_notes is not None or not enabled else "true",
     }
     if degraded is not None:
         annotations["dash0-threshold-degraded"] = degraded
