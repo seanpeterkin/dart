@@ -9,6 +9,9 @@ import sys
 
 from ...core.model import Asset, ConvertResult, SourceInfo
 from ..base import Source
+from ..sentry import EXPORT_FILE, MARKER as SENTRY_MARKER
+
+SOURCE_KEY = "datadog"
 
 
 def _load_json(path, default=None):
@@ -21,6 +24,33 @@ def _load_json(path, default=None):
 def _write_json(path, data, **kw):
     with open(path, "w") as f:
         json.dump(data, f, indent=2, **kw)
+
+
+def _read_source(path):
+    """The `source` an export.json names; None when it names none or cannot be parsed."""
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+    except ValueError:
+        return None
+    return doc.get("source") if isinstance(doc, dict) else None
+
+
+def _check_out(out):
+    """Refuse an `out` holding another source's bundle, before any fetch or write.
+
+    The Sentry marker is checked on its own: it outlives an interrupted Sentry export, whose export.json
+    is written last. Any export.json must name this source.
+    """
+    if os.path.lexists(os.path.join(out, SENTRY_MARKER)):
+        raise ValueError(f"{out} holds a 'sentry' bundle ({SENTRY_MARKER}); refusing to overwrite another "
+                         "export (use another --out)")
+    path = os.path.join(out, EXPORT_FILE)
+    if os.path.lexists(path):
+        source = _read_source(path)
+        if source != SOURCE_KEY:
+            raise ValueError(f"{path} is from source {source!r}, not {SOURCE_KEY!r}; refusing to overwrite "
+                             "another export (use another --out)")
 
 
 def _reset_dir(path):
@@ -52,6 +82,7 @@ class DatadogSource(Source):
 
     # ------------------------------------------------------------------ export
     def export(self, args, out):
+        _check_out(out)
         from .client import Datadog
         dd = Datadog()
         _reset_dir(os.path.join(out, "dashboards"))
