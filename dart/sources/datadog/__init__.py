@@ -8,6 +8,7 @@ import re
 import sys
 
 from ...core.model import Asset, ConvertResult, SourceInfo
+from ...core.report import JSON_NAME
 from ..base import Source
 
 
@@ -149,7 +150,7 @@ class DatadogSource(Source):
     # ----------------------------------------------------------------- compare
     def compare(self, args, out):
         from .compare import compare, compare_synthetics
-        report = os.path.join(out, "migration-report.json")
+        report = os.path.join(out, JSON_NAME)
         compare(report)
         compare_synthetics(report)
 

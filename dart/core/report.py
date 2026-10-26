@@ -7,13 +7,21 @@ JSON_NAME = "migration-report.json"
 ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴", "skipped": "⏭️"}
 
 
+def write_json(out_dir, doc, **kw):
+    """Write the JSON report whole or not at all: an interrupted write leaves the previous one in place."""
+    path = os.path.join(out_dir, JSON_NAME)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(doc, f, **kw)
+    os.replace(tmp, path)
+
+
 def write(out_dir, source, dash_reports, rule_reports, channels, validation=None, syn_reports=()):
     validation = validation or {}
     syn_reports = list(syn_reports)
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, JSON_NAME), "w") as f:
-        json.dump({"source": source.key, "dashboards": dash_reports, "alerts": rule_reports, "synthetics": syn_reports,
-                   "channels": channels, "validation": validation}, f, indent=2)
+    write_json(out_dir, {"source": source.key, "dashboards": dash_reports, "alerts": rule_reports,
+                         "synthetics": syn_reports, "channels": channels, "validation": validation}, indent=2)
 
     widgets = [w for d in dash_reports for w in d["widgets"]]
     wc = Counter(w["status"] for w in widgets)

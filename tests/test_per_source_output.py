@@ -221,6 +221,24 @@ class PerSourceOutputTest(unittest.TestCase):
         self.datadog(out)
         self.assertEqual(tree(out), tree(GOLDEN))
 
+    def test_interrupted_final_report_can_be_rerun(self):
+        out = os.path.join(self.tmp, "out")
+        real_dump = json.dump
+
+        def dump(doc, f, **kw):   # the full report dies half-written; the claim is written normally
+            if "dashboards" not in doc:
+                return real_dump(doc, f, **kw)
+            f.write('{"source": "dat')
+            raise KeyboardInterrupt
+
+        with mock.patch("dart.core.report.json.dump", side_effect=dump):
+            with self.assertRaises(KeyboardInterrupt):
+                self.datadog(out)
+        with open(os.path.join(out, "migration-report.json")) as f:
+            self.assertEqual(json.load(f), {"source": "datadog", "pending": True})
+        self.datadog(out)
+        self.assertEqual(tree(out), tree(GOLDEN))   # the re-run's own temp file replaced the stale one
+
     def test_unfinished_output_still_refuses_another_source(self):
         out = os.path.join(self.tmp, "out")
         with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):

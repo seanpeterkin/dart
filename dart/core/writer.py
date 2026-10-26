@@ -81,10 +81,7 @@ def check_report(out, source):
 def _claim(out, source):
     """Mark `out` as `source`'s before anything in it changes, so a run that dies partway can be re-run."""
     os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, MARKER)
-    with open(path + ".tmp", "w") as f:
-        json.dump({"source": source.key, PENDING: True}, f)
-    os.replace(path + ".tmp", path)
+    report.write_json(out, {"source": source.key, PENDING: True})
 
 
 def _yaml(path, doc):
