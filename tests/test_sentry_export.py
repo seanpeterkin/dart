@@ -47,11 +47,11 @@ def cron(stamp):
 
 
 class FakeClient:
-    """Canned Sentry; `fail` names a method that raises an HTTP 500 instead of answering."""
+    """Canned Sentry; `fail` names a method that raises `error` (default: an HTTP 500) instead of answering."""
 
-    def __init__(self, stamp=1, fail=None, **over):
+    def __init__(self, stamp=1, fail=None, error=None, **over):
         v = volatile(stamp)
-        self.stamp, self.fail = stamp, fail
+        self.stamp, self.fail, self.error = stamp, fail, error
         self.data = {
             "dashboards": [{"id": "12", "title": "Checkout"}, {"id": "7", "title": "Backend overview"}],
             "detectors": [
@@ -74,7 +74,7 @@ class FakeClient:
 
     def _answer(self, name, value):
         if self.fail == name:
-            raise requests.HTTPError(f"Sentry 500 on {name}")
+            raise (self.error or requests.HTTPError)(f"Sentry 500 on {name}")
         return value
 
     def dashboards(self):
@@ -133,10 +133,13 @@ class ExportTest(unittest.TestCase):
 
     def export(self, fake, *argv):
         err = io.StringIO()
-        with mock.patch("dart.sources.sentry.client.Sentry", return_value=fake), \
-                redirect_stdout(io.StringIO()), redirect_stderr(err):
-            SOURCE.export(parse(*argv), self.out)
-        return err.getvalue()
+        try:
+            with mock.patch("dart.sources.sentry.client.Sentry", return_value=fake), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(err):
+                SOURCE.export(parse(*argv), self.out)
+        finally:
+            self.err = err.getvalue()
+        return self.err
 
     def load(self, name):
         with open(os.path.join(self.out, name)) as f:
@@ -210,7 +213,8 @@ class ExportTest(unittest.TestCase):
         self.export(FakeClient())
         self.export(FakeClient(dashboards=[{"id": "12", "title": "Checkout"}]))
         self.assertEqual(sorted(os.listdir(os.path.join(self.out, "dashboards"))), ["12.json"])
-        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])   # old bundle set aside, then removed
+        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])   # nothing written next to the bundle
+        self.assertEqual(self.staging_dirs(), [])
 
     def test_dashboard_id_filter_warns_missing(self):
         err = self.export(FakeClient(), "--dashboard-id", "7,99", "--dashboard-id", "100")
@@ -239,15 +243,20 @@ class ExportTest(unittest.TestCase):
             self.export(FakeClient(dashboards=[{"id": "7", "title": "ok"}, {"id": "../evil", "title": "x"}]))
         self.assertEqual(os.listdir(self.tmp.name), [])   # no bundle, no evil.json, no leftover temp dir
 
+    def staging_dirs(self, root=None):
+        return [n for n in os.listdir(root or self.out) if n.startswith(".staging-")]
+
     def assert_failed_export_changes_nothing(self, exc, fake, *argv, around=None):
         self.export(FakeClient())
         before = snapshot(self.out)
+        self.assertIn("export.json", before)
         with self.assertRaises(exc), (around or contextlib.nullcontext()):
             self.export(fake, *argv)
-        self.assertEqual(snapshot(self.out), before)
-        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])   # no leftover temp or set-aside directory
+        self.assertEqual(snapshot(self.out), before)   # including the old export.json
+        self.assertEqual(os.listdir(self.tmp.name), ["bundle"])
+        self.assertEqual(self.staging_dirs(), [])
 
-    def test_failed_export_leaves_previous_bundle_untouched(self):
+    def test_failed_fetch_leaves_previous_bundle_untouched(self):
         # changed data (stamp 2, no members) so that any write before the failure shows up in the snapshot
         changed = {"stamp": 2, "members": [], "dashboards": [{"id": "12", "title": "Checkout"}]}
         for method in ("projects", "dashboards", "dashboard", "detectors", "workflows", "members", "teams"):
@@ -257,7 +266,11 @@ class ExportTest(unittest.TestCase):
             self.assert_failed_export_changes_nothing(
                 ValueError, FakeClient(stamp=2, dashboards=[{"id": "../evil", "title": "x"}]), "--no-detectors")
 
-    def test_oserror_mid_write_leaves_previous_bundle_untouched(self):
+    def test_keyboard_interrupt_from_client_leaves_nothing_behind(self):
+        self.assert_failed_export_changes_nothing(
+            KeyboardInterrupt, FakeClient(stamp=2, fail="teams", error=KeyboardInterrupt))
+
+    def test_oserror_while_staging_leaves_previous_bundle_untouched(self):
         from dart import sources
         real, calls = sources.sentry._write_json, []
 
@@ -271,13 +284,86 @@ class ExportTest(unittest.TestCase):
                                                   around=mock.patch("dart.sources.sentry._write_json", flaky))
         self.assertEqual(len(calls), 4)
 
-    def test_refuses_to_replace_a_directory_that_is_not_a_bundle(self):
-        os.makedirs(self.out)
-        with open(os.path.join(self.out, "notes.txt"), "w") as f:
-            f.write("mine")
-        with self.assertRaisesRegex(ValueError, "notes.txt"):
-            self.export(FakeClient())
-        self.assertEqual(files(self.out), {"notes.txt"})
+    def failing_replace(self, n, exc):
+        """os.replace that raises `exc` on its n-th call (publishing is the only caller)."""
+        real, calls = os.replace, []
+
+        def flaky(src, dst):
+            calls.append(dst)
+            if len(calls) == n:
+                raise exc
+            return real(src, dst)
+
+        return mock.patch("dart.sources.sentry.os.replace", flaky), calls
+
+    def test_failure_during_publish_marks_bundle_incomplete(self):
+        self.export(FakeClient())
+        patch, calls = self.failing_replace(5, OSError(5, "Input/output error"))
+        with patch, self.assertRaises(OSError):
+            self.export(FakeClient(stamp=2))
+        self.assertEqual(len(calls), 5)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "export.json")))   # reads as incomplete
+        self.assertEqual(self.staging_dirs(), [])
+        self.assertIn("INCOMPLETE", self.err)
+        self.export(FakeClient(stamp=2))                                          # a re-run recovers
+        self.assertTrue(os.path.exists(os.path.join(self.out, "export.json")))
+
+    def test_keyboard_interrupt_while_publishing_cleans_staging(self):
+        self.export(FakeClient())
+        patch, _ = self.failing_replace(2, KeyboardInterrupt())
+        with patch, self.assertRaises(KeyboardInterrupt):
+            self.export(FakeClient(stamp=2))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "export.json")))
+        self.assertEqual(self.staging_dirs(), [])
+        self.assertIn("INCOMPLETE", self.err)
+
+    def test_leftover_staging_from_a_crash_is_cleaned(self):
+        self.export(FakeClient())
+        crashed = os.path.join(self.out, ".staging-crashed")
+        os.makedirs(os.path.join(crashed, "dashboards"))
+        with open(os.path.join(crashed, "members.json"), "w") as f:
+            f.write("[]")
+        self.export(FakeClient())
+        self.assertEqual(self.staging_dirs(), [])
+        self.assertIn(".staging-crashed", self.err)
+
+    def test_unknown_files_are_left_alone_and_reexport_works(self):
+        self.export(FakeClient())
+        mine = {".DS_Store": b"x", "dashboards/.DS_Store": b"y", "dashboards/notes.txt": b"mine"}
+        for name, data in mine.items():
+            with open(os.path.join(self.out, name), "wb") as f:
+                f.write(data)
+        self.export(FakeClient(dashboards=[{"id": "12", "title": "Checkout"}]))
+        after = snapshot(self.out)
+        self.assertEqual({k: after.get(k) for k in mine}, mine)
+        self.assertEqual(sorted(n for n in os.listdir(os.path.join(self.out, "dashboards")) if n.endswith(".json")),
+                         ["12.json"])   # the stale 7.json is gone, our files only
+
+    def test_no_dashboards_keeps_a_dashboards_dir_holding_unknown_files(self):
+        self.export(FakeClient())
+        with open(os.path.join(self.out, "dashboards", ".DS_Store"), "wb") as f:
+            f.write(b"x")
+        self.export(FakeClient(), "--no-dashboards")
+        self.assertEqual(os.listdir(os.path.join(self.out, "dashboards")), [".DS_Store"])
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name == "posix", "needs POSIX symlinks")
+    def test_symlinked_out_stays_a_symlink(self):
+        target = os.path.join(self.tmp.name, "real")
+        os.mkdir(target)
+        os.symlink(target, self.out)
+        self.export(FakeClient())
+        self.export(FakeClient(stamp=2))
+        self.assertTrue(os.path.islink(self.out))
+        self.assertIn("export.json", files(target))
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["bundle", "real"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions")
+    def test_out_mode_is_unchanged(self):
+        os.mkdir(self.out)
+        os.chmod(self.out, 0o751)
+        self.export(FakeClient())
+        self.export(FakeClient(stamp=2))
+        self.assertEqual(os.stat(self.out).st_mode & 0o777, 0o751)
 
     def test_volatile_fields_and_people_stripped(self):
         self.export(FakeClient())
