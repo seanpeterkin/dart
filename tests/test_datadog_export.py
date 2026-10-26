@@ -145,15 +145,36 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         self.write(SENTRY_STAGING + "abc/dashboards/12.json", b"{}")
         self.assert_refused_untouched(SENTRY_STAGING + "abc")
 
-    def test_refuses_a_symlinked_dashboards_dir_and_leaves_its_target_alone(self):
-        victim = os.path.join(self.tmp.name, "victim")
-        os.makedirs(victim)
-        with open(os.path.join(victim, "keep.json"), "wb") as f:
-            f.write(b"{}")
+    def test_refuses_a_symlink_at_every_bundle_path_and_leaves_its_target_alone(self):
+        # listed here, not imported: dropping a name from the source's list must fail this test
+        for name in ("dashboards", "monitors.json", "metric-types.json", "synthetics"):
+            with self.subTest(name=name):
+                root = tempfile.mkdtemp(dir=self.tmp.name)
+                self.out = os.path.join(root, "bundle")
+                os.makedirs(self.out)
+                if name.endswith(".json"):
+                    victim = os.path.join(root, "victim.json")
+                    with open(victim, "wb") as f:
+                        f.write(b"[1]")
+                    expected = b"[1]"
+                else:
+                    victim = os.path.join(root, "victim")
+                    os.makedirs(victim)
+                    with open(os.path.join(victim, "keep.json"), "wb") as f:
+                        f.write(b"{}")
+                    expected = {"keep.json": b"{}"}
+                os.symlink(victim, os.path.join(self.out, name))
+                self.assert_refused_untouched(f"{name} is a symlink")
+                if isinstance(expected, bytes):
+                    with open(victim, "rb") as f:
+                        self.assertEqual(f.read(), expected)
+                else:
+                    self.assertEqual(tree(victim), expected)
+
+    def test_refuses_a_dangling_symlink_export_json(self):
         os.makedirs(self.out)
-        os.symlink(victim, os.path.join(self.out, "dashboards"))
-        self.assert_refused_untouched("dashboards is a symlink")
-        self.assertEqual(tree(victim), {"keep.json": b"{}"})
+        os.symlink(os.path.join(self.tmp.name, "missing.json"), os.path.join(self.out, "export.json"))
+        self.assert_refused_untouched("export.json is from source None")
 
     def test_reexport_into_its_own_bundle_works(self):
         self.export_datadog(FakeDatadog(title="old"))
