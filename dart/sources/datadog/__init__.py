@@ -9,9 +9,11 @@ import sys
 
 from ...core.model import Asset, ConvertResult, SourceInfo
 from ..base import Source
-from ..sentry import EXPORT_FILE, MARKER as SENTRY_MARKER
+from ..sentry import EXPORT_FILE, LOCK_FILE as SENTRY_LOCK, MARKER as SENTRY_MARKER, \
+    STAGING_PREFIX as SENTRY_STAGING
 
 SOURCE_KEY = "datadog"
+BUNDLE_PATHS = ("dashboards", "monitors.json", "metric-types.json", "synthetics")   # what export writes
 
 
 def _load_json(path, default=None):
@@ -31,20 +33,30 @@ def _read_source(path):
     try:
         with open(path) as f:
             doc = json.load(f)
-    except ValueError:
+    except (OSError, ValueError):   # a directory, a dangling symlink or unreadable: names no source
         return None
     return doc.get("source") if isinstance(doc, dict) else None
 
 
 def _check_out(out):
-    """Refuse an `out` holding another source's bundle, before any fetch or write.
+    """Refuse an `out` holding another source's bundle or symlinks at bundle paths, before any fetch or write.
 
     The Sentry marker is checked on its own: it outlives an interrupted Sentry export, whose export.json
-    is written last. Any export.json must name this source.
+    is written last. A running Sentry export holds only its lock and staging directory until it publishes.
+    Any export.json must name this source.
     """
     if os.path.lexists(os.path.join(out, SENTRY_MARKER)):
         raise ValueError(f"{out} holds a 'sentry' bundle ({SENTRY_MARKER}); refusing to overwrite another "
                          "export (use another --out)")
+    sentry_run = [n for n in (sorted(os.listdir(out)) if os.path.isdir(out) else [])
+                  if n == SENTRY_LOCK or n.startswith(SENTRY_STAGING)]
+    if sentry_run:
+        raise ValueError(f"{out} holds {', '.join(sentry_run)} from a Sentry export (running, or interrupted); "
+                         "refusing to write a Datadog bundle there (use another --out)")
+    links = [n for n in BUNDLE_PATHS if os.path.islink(os.path.join(out, n))]
+    if links:
+        raise ValueError(f"{out}: {', '.join(links)} is a symlink; an export only replaces files it wrote, "
+                         "refusing (use another --out)")
     path = os.path.join(out, EXPORT_FILE)
     if os.path.lexists(path):
         source = _read_source(path)

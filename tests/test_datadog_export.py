@@ -15,7 +15,26 @@ from unittest import mock
 from dart.sources.datadog import SOURCE as DATADOG
 from dart.sources.sentry import SOURCE as SENTRY
 
-from test_sentry_export import FakeClient as FakeSentry, snapshot
+from dart.sources.sentry import LOCK_FILE as SENTRY_LOCK, STAGING_PREFIX as SENTRY_STAGING
+
+from test_sentry_export import FakeClient as FakeSentry
+
+
+def tree(root):
+    """Every entry under `root`: file bytes, ("dir",) or ("link", target); symlinks are not followed."""
+    out = {}
+    for d, dirs, fs in os.walk(root):
+        for n in dirs + fs:
+            path = os.path.join(d, n)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            if os.path.islink(path):
+                out[rel] = ("link", os.readlink(path))
+            elif os.path.isdir(path):
+                out[rel] = ("dir",)
+            else:
+                with open(path, "rb") as f:
+                    out[rel] = f.read()
+    return out
 
 
 class FakeDatadog:
@@ -79,12 +98,12 @@ class DatadogExportOwnershipTest(unittest.TestCase):
             f.write(data)
 
     def assert_refused_untouched(self, pattern):
-        before = snapshot(self.out)
+        before = tree(self.out)
         fake = FakeDatadog()
         with self.assertRaisesRegex(ValueError, pattern) as cm:
             self.export_datadog(fake)
         self.assertIn("--out", str(cm.exception))
-        self.assertEqual(snapshot(self.out), before)
+        self.assertEqual(tree(self.out), before)
         self.assertEqual(fake.calls, [])
 
     def test_refuses_a_sentry_bundle_and_leaves_it_byte_identical(self):
@@ -114,6 +133,28 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         self.write("export.json", b"not json")
         self.assert_refused_untouched("export.json")
 
+    def test_refuses_an_export_json_that_is_a_directory(self):
+        os.makedirs(os.path.join(self.out, "export.json"))
+        self.assert_refused_untouched("export.json is from source None")
+
+    def test_refuses_while_a_sentry_export_holds_its_lock(self):
+        self.write(SENTRY_LOCK, f"{os.getpid()}\n".encode())
+        self.assert_refused_untouched(SENTRY_LOCK)
+
+    def test_refuses_while_a_sentry_export_stages(self):
+        self.write(SENTRY_STAGING + "abc/dashboards/12.json", b"{}")
+        self.assert_refused_untouched(SENTRY_STAGING + "abc")
+
+    def test_refuses_a_symlinked_dashboards_dir_and_leaves_its_target_alone(self):
+        victim = os.path.join(self.tmp.name, "victim")
+        os.makedirs(victim)
+        with open(os.path.join(victim, "keep.json"), "wb") as f:
+            f.write(b"{}")
+        os.makedirs(self.out)
+        os.symlink(victim, os.path.join(self.out, "dashboards"))
+        self.assert_refused_untouched("dashboards is a symlink")
+        self.assertEqual(tree(victim), {"keep.json": b"{}"})
+
     def test_reexport_into_its_own_bundle_works(self):
         self.export_datadog(FakeDatadog(title="old"))
         self.export_datadog(FakeDatadog(title="new"))
@@ -123,10 +164,15 @@ class DatadogExportOwnershipTest(unittest.TestCase):
                                                         "synthetics"])
 
     def test_accepts_a_datadog_export_json(self):
-        self.write("export.json", b'{"version": 1, "source": "datadog", "filters": {}}')
-        fake = FakeDatadog()
-        self.export_datadog(fake)
-        self.assertIn("dashboards", fake.calls)
+        marker = b'{"version": 1, "source": "datadog", "filters": {}}'
+        self.write("export.json", marker)
+        self.export_datadog(FakeDatadog())
+        written = tree(self.out)
+        self.assertEqual(written.pop("export.json"), marker)
+        self.assertEqual(sorted(written), ["dashboards", "dashboards/abc-111-aaa.json", "metric-types.json",
+                                           "monitors.json", "synthetics", "synthetics/aaa-bbb-001.json"])
+        self.assertEqual(json.loads(written["dashboards/abc-111-aaa.json"])["id"], "abc-111-aaa")
+        self.assertEqual(json.loads(written["metric-types.json"]), {"system.cpu.user": "gauge"})
 
 
 if __name__ == "__main__":
