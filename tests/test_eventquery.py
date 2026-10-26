@@ -1,6 +1,8 @@
 """Vendor-neutral event query -> PromQL builder (dart.core.eventquery). seanpeterkin/dart#14, phase B."""
 import unittest
 
+import re
+
 from dart.core.eventquery import Built, EventQuery, Filter, build, series_name_format
 from dart.core.logs import BODY
 
@@ -140,9 +142,9 @@ class FillZeroTest(unittest.TestCase):
 
     def test_ungrouped_count_and_rate(self):
         self.assertEqual(build(EventQuery("spans", "count"), "5m", fill_zero=True).expr,
-                         '(sum (increase({otel_metric_name="dash0.spans"}[5m]))) or vector(0)')
+                         '((sum (increase({otel_metric_name="dash0.spans"}[5m]))) or vector(0))')
         self.assertEqual(build(EventQuery("spans", "rate", per=60), "5m", fill_zero=True).expr,
-                         '(60 * sum (rate({otel_metric_name="dash0.spans"}[5m]))) or vector(0)')
+                         '((60 * sum (rate({otel_metric_name="dash0.spans"}[5m]))) or vector(0))')
 
     def test_ratio_keeps_denominator_groups(self):
         b = build(EventQuery("spans", "error_ratio", group_by=("http.route",)), "5m", fill_zero=True)
@@ -179,6 +181,54 @@ class LogBodyQuestionMarkTest(unittest.TestCase):
     def test_body_with_question_mark_stays_contains(self):
         e = expr(EventQuery("logs", "count", filters=(Filter(BODY, "is", ("a?b",)),)))
         self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i).*a\\\\?b.*"}[5m]))')
+
+
+def top_level(expr):
+    """The text of `expr` outside every (), {}, [] and string literal."""
+    out, depth, in_q, i = [], 0, False, 0
+    while i < len(expr):
+        c = expr[i]
+        if in_q:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                in_q = False
+        elif c == '"':
+            in_q = True
+        elif c in "({[":
+            depth += 1
+        elif c in ")}]":
+            depth -= 1
+        elif depth == 0:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+# PromQL binds comparisons tighter than and/unless/or; any of these (or a comparison) at the top level
+# would leave an appended `< $__threshold` applying to part of the expression only
+_LOOSER_THAN_COMPARISON = re.compile(r"\b(or|and|unless)\b|==|!=|<=|>=|<|>")
+
+
+class ThresholdAppendTest(unittest.TestCase):
+    """PR #20 re-review A: callers append ` <op> $__threshold`; it must compare the whole expression."""
+
+    def check(self, q):
+        e = build(q, "5m", fill_zero=True).expr
+        rule = e + " < $__threshold"
+        # the appended comparison is the only operator at the top level that binds as loosely as a comparison
+        self.assertEqual([m.group(0) for m in _LOOSER_THAN_COMPARISON.finditer(top_level(rule))], ["<"], rule)
+        return e
+
+    def test_count_and_rate_wrapped_whole(self):
+        for q in (EventQuery("spans", "count"), EventQuery("logs", "rate"), EventQuery("spans", "rate", per=60)):
+            e = self.check(q)
+            self.assertEqual(top_level(e), "", e)   # one outer pair of parentheses around everything
+            self.assertTrue(e.endswith(" or vector(0))"), e)
+
+    def test_ratio_threshold_applies_to_quotient(self):
+        e = self.check(EventQuery("spans", "error_ratio", group_by=("http.route",)))
+        self.assertIn(" / ", top_level(e), e)
 
 
 if __name__ == "__main__":

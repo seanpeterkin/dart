@@ -112,7 +112,8 @@ def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False)
     """PromQL for `q` over `window` (e.g. "5m", "$__interval"), optionally shifted by `offset`.
 
     Without events Dash0 has no series, where a source may show 0. `fill_zero=True` asks for that 0:
-      * ungrouped count / rate: `(expr) or vector(0)`
+      * ungrouped count / rate: `((expr) or vector(0))`, wrapped whole because callers append
+        ` <op> $__threshold` and a comparison binds tighter than `or`
       * error_ratio: `(errors or total * 0) / total`, so a group with traffic but no errors is 0;
         no traffic at all stays no data (0/0 is not a ratio)
       * grouped count / rate: ValueError. Groups that have no series cannot be listed, and
@@ -150,7 +151,7 @@ def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False)
         num = f"sum{by} (increase({rng(metric, errors)}))"
         den = f"sum{by} (increase({rng(metric, q.filters)}))"
         return Built(f"({num} or {den} * 0) / {den}" if fill_zero else f"{num} / {den}", groups, "ratio")
-    return Built(f"({e}) or vector(0)" if fill_zero else e, groups, unit)
+    return Built(f"(({e}) or vector(0))" if fill_zero else e, groups, unit)
 
 
 def series_name_format(groups) -> Optional[str]:

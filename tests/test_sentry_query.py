@@ -274,8 +274,8 @@ class ReviewFixesTest(unittest.TestCase):
     def test_sentry_namespaces_and_negations_are_manual(self):
         for cond in ("!transaction.op:pageload", "transaction.op:pageload", "!span.duration:0", "span.duration:5s",
                      "timestamp:-24h", "timestamp.to_day:2024-01-01", "measurements.lcp:1", "sdk.name:python",
-                     "platform:python", "os.name:linux", "browser.name:Chrome", "device.family:iPhone",
-                     "geo.country_code:DE", "span.self_time:1", "!my.attr:1"):
+                     "platform:python", "!os.name:linux", "!browser.name:Chrome", "!device.family:iPhone",
+                     "!geo.country_code:DE", "span.self_time:1", "!my.attr:1", "!has:my.attr"):
             self.assert_manual(cond)
         self.assert_manual("span.duration:5s", event_types=LOGS)
 
@@ -289,7 +289,7 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn('my_attr="1", http_route!=""', build(t.query, "5m").expr)
 
     def test_columns_in_sentry_namespaces_are_manual(self):
-        for col in ("transaction.op", "browser.name", "span.duration"):
+        for col in ("transaction.op", "measurements.lcp", "span.duration"):
             self.assertEqual(tr("count()", columns=[col]).status, "manual", col)
 
     def test_log_severity_synonyms(self):
@@ -312,6 +312,48 @@ class ReviewFixesTest(unittest.TestCase):
             self.assertIn('otel_span_status_code="ERROR"', build(t.query, "5m").expr, value)
         t = tr("count()", "span.status:[ok,internal_error]")
         self.assertIn('otel_span_status_code=~"OK|UNSET|ERROR"', build(t.query, "5m").expr)
+
+
+class ReReviewTest(unittest.TestCase):
+    """PR #20 re-review: B-F."""
+
+    def test_negation_on_documented_span_labels_is_faithful(self):
+        for cond, matcher in (("!http.route:/health*", 'http_route!~"/health.*"'),
+                              ("!service.name:checkout", 'service_name!="checkout"'),
+                              ("!resource.service.name:checkout", 'service_name!="checkout"'),
+                              ("!dash0.operation.name:x", 'dash0_operation_name!="x"'),
+                              ("!dash0.operation.type:db", 'dash0_operation_type!="db"'),
+                              ("!has:http.route", 'http_route=""')):
+            t = tr("count()", cond)
+            self.assertEqual(t.status, "approximated", (cond, t.notes))
+            self.assertIn(matcher, build(t.query, "5m").expr, cond)
+
+    def test_negation_on_other_unmapped_keys_stays_manual(self):
+        for cond in ("!has:my.attr", "!has:http.target", "!http.target:/x", "!otel.span.kind:SERVER"):
+            t = tr("count()", cond)
+            self.assertEqual((t.status, t.query), ("manual", None), cond)
+
+    def test_resource_namespaces_positive_pass_through(self):
+        for cond, matcher in (("os.name:linux", 'os_name="linux"'), ("browser.name:Chrome", 'browser_name="Chrome"'),
+                              ("device.family:iPhone", 'device_family="iPhone"'),
+                              ("geo.country_code:DE", 'geo_country_code="DE"')):
+            t = tr("count()", cond)
+            self.assertEqual(t.status, "approximated", (cond, t.notes))
+            self.assertIn(matcher, build(t.query, "5m").expr, cond)
+        for cond in ("sdk.name:python", "platform:python", "transaction.op:pageload", "measurements.lcp:1",
+                     "timestamp.to_day:2024-01-01", "span.self_time:1"):
+            self.assertEqual(tr("count()", cond).status, "manual", cond)
+
+    def test_group_logs_by_severity_is_approximated(self):
+        t = tr("count()", columns=["severity"], event_types=LOGS)
+        self.assertEqual(t.status, "approximated", t.notes)
+        self.assertEqual(t.query.group_by, ("otel.log.severity.range",))
+        self.assertTrue(any("severity range" in n for n in t.notes), t.notes)
+
+    def test_unit_suffix_kib_and_length_bytes_keys(self):
+        for cond in ("cache.item_size:10kib", "http.request.body.length:5kb", "payload.bytes:5kb"):
+            t = tr("count()", cond)
+            self.assertEqual((t.status, t.query), ("manual", None), cond)
 
 
 if __name__ == "__main__":

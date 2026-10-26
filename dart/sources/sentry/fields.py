@@ -126,8 +126,9 @@ _NO_EQUIVALENT = ("span.description", "span.id", "message", "error.value", "leve
 # Sentry-owned attributes: Dash0 has no label of that name, and a negation on a missing label matches everything
 _MAPPED_SPAN_KEYS = ("span.kind", "span.status", "span.op", "span.name", "span.system")
 _SENTRY_KEYS = ("platform", "os", "browser", "device", "geo", "sdk")
-_SENTRY_PREFIXES = ("transaction.", "measurements.", "timestamp", "sdk.", "platform.", "os.", "browser.", "device.",
-                    "geo.")
+_SENTRY_PREFIXES = ("transaction.", "measurements.", "timestamp", "sdk.", "platform.")
+# Labels Dash0 documents on span metrics (research doc section 8): a negation on them is faithful
+_DOCUMENTED_SPAN_LABELS = ("http.route", "service.name", "dash0.operation.name", "dash0.operation.type")
 _DURATION_SIZE_KEY = re.compile(r"(duration|self_time|size|length|bytes)$")
 _UNIT_VALUE = re.compile(r"^\d+(\.\d+)?(ms|s|m|min|h|hr|d|day|w|wk|b|kb|mb|gb|tb|kib|mib|gib|tib|bytes)$", re.I)
 # Sentry log severity is free text; known spellings -> Dash0 severity range
@@ -246,12 +247,12 @@ def map_term(term, ctx: Ctx) -> Mapped:
                       (Filter("dash0.operation.name", term.op, term.values), SERVER))
     if ctx.errors:
         return _manual(f"Sentry error field `{key}` has no known Dash0 span event attribute")
-    if term.op in ("is_not", "not_exists"):
+    otel = key[len("resource."):] if key.startswith("resource.") else key
+    if term.op in ("is_not", "not_exists") and not (ctx.signal == "spans" and otel in _DOCUMENTED_SPAN_LABELS):
         return _manual(f"negated filter on unmapped `{key}`: the attribute may not exist in Dash0, "
                        "and a negation on a missing label matches everything")
     if _DURATION_SIZE_KEY.search(key) and any(_UNIT_VALUE.match(v) for v in term.values):
         return _manual(f"`{key}:{','.join(term.values)}` is a Sentry duration/size value; units differ in Dash0")
-    otel = key[len("resource."):] if key.startswith("resource.") else key
     return _simple(key, otel, term, APPROXIMATED, f"`{key}` assumed to be the attribute `{otel}` in Dash0")
 
 
@@ -264,6 +265,9 @@ def map_column(column, ctx: Ctx) -> Mapped:
         return Mapped(APPROXIMATED, ["grouped by service.name in place of Sentry project"], key=SERVICE_KEY)
     if column in ("span.op", "transaction", "is_transaction") or _no_equivalent(column):
         return _manual(f"group-by `{column}` has no Dash0 equivalent")
+    if column == "severity" and ctx.signal == "logs":
+        return Mapped(APPROXIMATED, ["grouped by Dash0 severity range, not Sentry's free-text severity"],
+                      key=SEVERITY)
     if column == "span.status" and ctx.signal == "spans":
         return Mapped(APPROXIMATED, ["grouped by OTel span status code (OK/UNSET/ERROR), not Sentry span.status"],
                       key=SPAN_STATUS_KEY)
