@@ -57,7 +57,7 @@ jobs:
       - name: Convert the smoke fixture
         run: python -m dart convert datadog --bundle tests/fixtures/smoke --out "$RUNNER_TEMP/smoke" --dataset ci
       - name: Build one rules file from the goldens and the fresh convert
-        run: python tests/tools/to_prom_rules.py tests/golden/datadog tests/golden/datadog-minimal "$RUNNER_TEMP/smoke" > "$RUNNER_TEMP/rules.yaml"
+        run: python tests/tools/to_prom_rules.py tests/golden/*/ "$RUNNER_TEMP/smoke" > "$RUNNER_TEMP/rules.yaml"
       - name: promtool check rules
         run: docker run --rm --entrypoint promtool -v "$RUNNER_TEMP:/w" prom/prometheus:v3.1.0 check rules --lint=none /w/rules.yaml
 
@@ -71,8 +71,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt -c constraints.txt
-      - run: python tests/tools/check_determinism.py tests/fixtures/datadog
-      - run: python tests/tools/check_determinism.py tests/fixtures/smoke
+      - name: Every fixture bundle (the source comes from each bundle)
+        run: for b in tests/fixtures/*/; do python tests/tools/check_determinism.py "$b" || exit 1; done
 
   terraform:
     name: Generated Terraform validates

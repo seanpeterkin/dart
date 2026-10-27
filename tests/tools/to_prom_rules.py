@@ -6,6 +6,9 @@ Check rules keep their expression, with `$__threshold` replaced by the critical 
 queries become recording rules. Dash0 template variables (`$__interval`, `$env`) are substituted the
 way --validate does it (core.validate._for_validation). Annotations are left out: Dash0 templates such
 as `{{ $__threshold }}` are not Prometheus templates.
+
+Every OUT_DIR must be a directory that contributes at least one rule; anything else (a glob that matched
+nothing, a golden with no check rules or dashboard queries) is an error, not silently skipped.
 """
 import os
 import sys
@@ -34,6 +37,8 @@ def _yaml_files(path):
 def build(out_dirs):
     groups = []
     for n, out in enumerate(out_dirs):
+        if not os.path.isdir(out):
+            sys.exit(f"{out} is not a directory")
         rules = []
         for path in _yaml_files(os.path.join(out, "check-rules")):
             with open(path) as f:
@@ -49,6 +54,8 @@ def build(out_dirs):
             for i, q in enumerate(_queries(doc)):
                 rules.append({"record": f"dart:{os.path.basename(path)[:-5].replace('-', '_')}:{i}",
                               "expr": _for_validation(q)})
+        if not rules:
+            sys.exit(f"{out} has no check rules or dashboard queries; nothing for promtool to check")
         groups.append({"name": f"dart-{n}-{os.path.basename(os.path.normpath(out))}", "rules": rules})
     return {"groups": groups}
 

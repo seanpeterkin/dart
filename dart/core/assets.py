@@ -88,8 +88,27 @@ class AutoLayout:
 _DURATION = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
-def _secs(d):
+def seconds(d):
+    """A duration string ("5m", "1h", "2d") in seconds."""
     return int(d[:-1]) * _DURATION[d[-1]]
+
+
+def number(v):
+    """A threshold as Dash0 writes it: "5", not "5.0". None stays None."""
+    if v is None:
+        return None
+    f = float(v)
+    return str(int(f)) if f.is_integer() else str(f)
+
+
+def duration(secs):
+    """Seconds as a duration string in the largest whole unit: 3600 -> "1h", 90 -> "90s"."""
+    s = int(secs)
+    if s % 3600 == 0:
+        return f"{s // 3600}h"
+    if s % 60 == 0:
+        return f"{s // 60}m"
+    return f"{s}s"
 
 
 def check_rule(source, name, alert, expr, summary, description, critical, degraded=None,
@@ -102,7 +121,7 @@ def check_rule(source, name, alert, expr, summary, description, critical, degrad
     Returns (doc, notes) where notes are adjustments the caller should report."""
     notes = []
     # Dash0: windows over 70 minutes need an evaluation interval of at least 5 minutes
-    longest = max([_secs(d) for d in re.findall(r"\[(\d+[smhdw])(?::[^\]]*)?\]", expr)] or [0])
+    longest = max([seconds(d) for d in re.findall(r"\[(\d+[smhdw])(?::[^\]]*)?\]", expr)] or [0])
     interval = "5m0s" if longest > 70 * 60 else "1m0s"
     if interval != "1m0s":
         notes.append("evaluation interval raised to 5m (Dash0 requires it for windows over 70m)")

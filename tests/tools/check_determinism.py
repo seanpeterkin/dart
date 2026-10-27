@@ -1,8 +1,13 @@
 """Convert the same bundle three ways and fail unless the outputs are byte-identical.
 
-    python tests/tools/check_determinism.py [BUNDLE]     (default tests/fixtures/datadog)
+    python tests/tools/check_determinism.py BUNDLE
 
-1. PYTHONHASHSEED=0   2. PYTHONHASHSEED=1   3. PYTHONHASHSEED=2 on a copy whose monitors.json order
+The source is the one BUNDLE/export.json names or, for a bundle without one, the source whose legacy
+files it holds (core.bundle.LEGACY_FILES); a bundle that says neither is an error. CI runs this on every
+directory under tests/fixtures/, so each one must be a convertible bundle (export.json or legacy files);
+test data that is not a bundle belongs elsewhere.
+
+1. PYTHONHASHSEED=0   2. PYTHONHASHSEED=1   3. PYTHONHASHSEED=2 on a copy whose root-level JSON arrays
 and JSON key order are shuffled and whose files were written in a shuffled order.
 """
 import filecmp
@@ -15,6 +20,23 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+from dart.core import bundle as core_bundle  # noqa: E402
+
+
+def source_of(bundle):
+    """The source that converts `bundle`; exits when neither export.json nor legacy files say."""
+    exp = os.path.join(bundle, core_bundle.EXPORT_FILE)
+    if os.path.lexists(exp):
+        src = core_bundle.read_source(exp)
+        if src:
+            return src
+        sys.exit(f"{exp} names no source")
+    found = [k for k, names in sorted(core_bundle.LEGACY_FILES.items())
+             if any(os.path.lexists(os.path.join(bundle, n)) for n in names)]
+    if len(found) == 1:
+        return found[0]
+    sys.exit(f"cannot tell the source of {bundle}; add {core_bundle.EXPORT_FILE}")
 
 
 def shuffled(node, rng):
@@ -38,17 +60,17 @@ def shuffled_copy(src, dst, rng):
             continue
         with open(os.path.join(src, rel)) as f:
             doc = json.load(f)
-        if rel == "monitors.json":
+        if os.sep not in rel and isinstance(doc, list):   # every bundle-root array, e.g. monitors.json
             rng.shuffle(doc)
         with open(target, "w") as f:
             json.dump(shuffled(doc, rng), f, indent=2)
 
 
-def convert(bundle, out, seed):
+def convert(source, bundle, out, seed):
     env = dict(os.environ, PYTHONHASHSEED=str(seed), PYTHONPATH=ROOT)
     for k in ("DASH0_DATASET", "DASH0_API_URL", "DASH0_AUTH_TOKEN"):
         env.pop(k, None)
-    subprocess.run([sys.executable, "-W", "ignore", "-m", "dart", "convert", "datadog", "--bundle", bundle,  # nosec B603
+    subprocess.run([sys.executable, "-W", "ignore", "-m", "dart", "convert", source, "--bundle", bundle,  # nosec B603
                     "--out", out, "--dataset", "determinism"], env=env, check=True, stdout=subprocess.DEVNULL)
 
 
@@ -63,7 +85,10 @@ def differences(a, b, rel=""):
 
 
 def main():
-    bundle = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "tests", "fixtures", "datadog")
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    bundle = sys.argv[1]
+    source = source_of(bundle)
     with tempfile.TemporaryDirectory() as tmp:
         copy = os.path.join(tmp, "shuffled")
         shuffled_copy(bundle, copy, random.Random(42))  # nosec B311 - not crypto
@@ -71,7 +96,7 @@ def main():
         outs = []
         for i, (b, seed) in enumerate(runs):
             out = os.path.join(tmp, f"out{i}")
-            convert(b, out, seed)
+            convert(source, b, out, seed)
             outs.append(out)
         bad = {f"run {i}": differences(outs[0], o) for i, o in enumerate(outs[1:], 1)}
         bad = {k: v for k, v in bad.items() if v}
@@ -81,7 +106,7 @@ def main():
                 for rel in sorted(v)[:3]:
                     subprocess.run(["diff", "-u", os.path.join(outs[0], rel), os.path.join(outs[int(k[-1])], rel)])  # nosec
             sys.exit(1)
-        print(f"deterministic: {len(runs)} converts of {bundle} are byte-identical")
+        print(f"deterministic: {len(runs)} `{source}` converts of {bundle} are byte-identical")
 
 
 if __name__ == "__main__":

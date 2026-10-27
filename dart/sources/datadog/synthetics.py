@@ -49,15 +49,6 @@ _SECRET_NAME = re.compile(r"(?i)^(authorization|proxy-authorization|cookie)$|api
 _SECRET_FIELD = re.compile(r"""(?i)["']?[\w.-]*(api[-_]?key|token|secret|passw(or)?d|authorization)[\w.-]*["']?\s*[:=]""")
 
 
-def duration(seconds):
-    s = int(seconds)
-    if s % 3600 == 0:
-        return f"{s // 3600}h"
-    if s % 60 == 0:
-        return f"{s // 60}m"
-    return f"{s}s"
-
-
 def map_locations(dd_locations, notes, flags=None):
     """Dash0 public locations for Datadog locations. `flags` (a set) collects `private` / `approximated`."""
     flags = set() if flags is None else flags
@@ -276,7 +267,7 @@ class SyntheticsConverter:
                 k, v = t.split(":", 1)
                 labels[to_label(k)] = v
         doc = assets.synthetic_check(
-            self.source, name, request, critical, interval=duration(opts.get("tick_every", 300)),
+            self.source, name, request, critical, interval=assets.duration(opts.get("tick_every", 300)),
             locations=locations, retries=retries,
             enabled=(test.get("status", "live") == "live" and not manual and not entry.get("needs_password")
                      and not secret_headers),
