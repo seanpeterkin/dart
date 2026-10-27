@@ -26,3 +26,15 @@ variable "synthetic_check_passwords" {
   default     = {}
   sensitive   = true
 }
+
+variable "synthetic_check_headers" {
+  description = <<-EOT
+    Credential header values (Authorization, API keys, cookies) for migrated
+    synthetic checks, keyed by check key and then header name. They are never
+    written to the YAML files. A check stays disabled until all of its credential
+    headers are set here.
+  EOT
+  type        = map(map(string))
+  default     = {}
+  sensitive   = true
+}

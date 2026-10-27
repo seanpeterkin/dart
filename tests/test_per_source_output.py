@@ -134,7 +134,7 @@ class PerSourceOutputTest(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join("dash0", "dashboards")), ["fake-overview.yaml"])
         self.assertFalse(os.path.exists(os.path.join("dash0", "fake")))
         self.run_cli("migrate", "fake", "--out", "elsewhere")
-        self.assertEqual(self.fake.exported, [os.path.join("elsewhere", "fake-export")])
+        self.assertEqual(self.fake.exported, ["fake-export"])
         self.assertEqual(os.listdir(os.path.join("elsewhere", "dashboards")), ["fake-overview.yaml"])
         with open(os.path.join("elsewhere", "migration-report.json")) as f:
             self.assertEqual(json.load(f)["source"], "fake")
@@ -149,12 +149,24 @@ class PerSourceOutputTest(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join("dash0", "fake", "dashboards")), ["fake-overview.yaml"])
 
     def test_migrate_bundle_lands_beside_output(self):
+        # the bundle holds raw definitions (secrets included), so it stays out of the committed output (#27)
         cwd = os.getcwd()
         os.chdir(self.tmp)
         self.addCleanup(os.chdir, cwd)
         self.run_cli("migrate", "fake")
-        self.assertEqual(self.fake.exported, [os.path.join("dash0", "fake", "fake-export")])
+        self.assertEqual(self.fake.exported, ["fake-export"])
         self.assertTrue(os.path.isfile(os.path.join("dash0", "fake", "migration-report.json")))
+        self.run_cli("migrate", "fake", "--bundle", "b")
+        self.assertEqual(self.fake.exported[-1], "b")
+
+    def test_migrate_refuses_a_bundle_inside_the_output(self):
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        self.addCleanup(os.chdir, cwd)
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli("migrate", "fake", "--out", "o", "--bundle", os.path.join("o", "fake-export"))
+        self.assertIn("inside --out", str(cm.exception))
+        self.assertEqual(self.fake.exported, [])
 
     # ---- no or unreadable marker
 

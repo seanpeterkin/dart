@@ -1,0 +1,31 @@
+{
+  "public_id": "aaa-bbb-008",
+  "name": "Pricing API",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": [
+    "aws:us-west-2"
+  ],
+  "message": "",
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://pricing.example.com/v2/prices",
+      "headers": {
+        "Accept": "application/json"
+      }
+    },
+    "assertions": [
+      {
+        "type": "statusCode",
+        "operator": "is",
+        "target": 200
+      }
+    ]
+  },
+  "options": {
+    "tick_every": 300
+  }
+}

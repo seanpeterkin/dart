@@ -39,6 +39,17 @@ def queries(dash_reports, rule_reports):
     return results
 
 
+def needs_credentials(entry):
+    """Why a converted check cannot be test-run as written (blank credentials, private target), or None."""
+    if entry.get("private_only"):
+        return "it runs only from private locations"
+    if entry.get("needs_password"):
+        return "the basic-auth password is not in the YAML"
+    if entry.get("secret_headers"):
+        return "credential headers are not in the YAML"
+    return None
+
+
 def synthetic_checks(syn_reports, docs):
     """Run each converted check once through Dash0's test endpoint, without creating it."""
     if not docs:
@@ -48,6 +59,10 @@ def synthetic_checks(syn_reports, docs):
     for e in syn_reports:
         doc = docs.get(e.get("file"))
         if not doc:
+            continue
+        if needs_credentials(e):
+            e["validation"] = {"result": "skipped", "reason": needs_credentials(e)}
+            print(f"  - {e['name']}: not run ({e['validation']['reason']})")
             continue
         att, err = d0.test_synthetic_check(doc)
         if err:

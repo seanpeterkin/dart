@@ -23,7 +23,7 @@ spec:
         url: https://orders.example.com/v1/orders?limit=1
         headers:
         - name: Authorization
-          value: Bearer {{ GLOBAL_ORDERS_TOKEN }}
+          value: ''
         queryParameters: []
         redirects: follow
         tls:

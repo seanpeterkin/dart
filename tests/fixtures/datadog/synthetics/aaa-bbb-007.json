@@ -1,0 +1,28 @@
+{
+  "public_id": "aaa-bbb-007",
+  "name": "Inventory API",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": [
+    "aws:eu-central-1"
+  ],
+  "message": "",
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://inventory.example.com/health"
+    },
+    "assertions": [
+      {
+        "type": "statusCode",
+        "operator": "is",
+        "target": 200
+      }
+    ]
+  },
+  "options": {
+    "tick_every": 300
+  }
+}

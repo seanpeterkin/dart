@@ -73,6 +73,8 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
             run = ""
             if v.get("result") == "passed":
                 run = f"✔ passed ({v['location']}, HTTP {v['status_code']}, {v['duration_ms']} ms)"
+            elif v.get("result") == "skipped":
+                run = f"not run: {v.get('reason')}"
             elif v:
                 run = "✖ " + "; ".join(v.get("failed") or [str(v.get("error"))])
             L.append(f"| {e['name']} | {e['type']} | {ICON[e['status']]} | {sched} | {run} | {'<br>'.join(e['notes'])} |")

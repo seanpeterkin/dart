@@ -1,0 +1,28 @@
+{
+  "public_id": "aaa-bbb-009",
+  "name": "Internal admin health",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": [
+    "pl:private-fake-0002"
+  ],
+  "message": "",
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://admin.internal.corp/health"
+    },
+    "assertions": [
+      {
+        "type": "statusCode",
+        "operator": "is",
+        "target": 200
+      }
+    ]
+  },
+  "options": {
+    "tick_every": 300
+  }
+}

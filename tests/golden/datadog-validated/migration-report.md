@@ -5,7 +5,7 @@
 | Dashboards | 2 | | | |
 | Widgets | 21 | 10 | 3 | 8 |
 | Alerts | 10 | 5 | 1 | 4 |
-| Synthetic tests | 6 | 2 | 1 | 2 |
+| Synthetic tests | 10 | 4 | 1 | 4 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
 
@@ -76,12 +76,16 @@ Dash0: `sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$
 
 | Test | Datadog type | Status | Dash0 schedule | Test run in Dash0 | Notes |
 |---|---|---|---|---|---|
-| Checkout API health | api/http | 🟡 | every 1m from us-north-virginia, de-frankfurt, au-melbourne | ✔ passed (de-frankfurt, HTTP 200, 124 ms) | basic-auth password is not exported; the check stays disabled until the password is set in the Terraform variable `synthetic_check_passwords` (or in the YAML before `dash0 apply`)<br>assertion `header isInMoreDaysThan` has no Dash0 equivalent and was dropped<br>Datadog alerted only when 2 locations failed; Dash0 evaluates each location<br>`min_failure_duration` not carried over; use retries instead<br>Datadog notification text is not carried over; Dash0 generates its own synthetic alert text<br>`aws:ap-northeast-1` has no Dash0 location in the same metro; using `au-melbourne` (Asia Pacific)<br>private location `pl:private-fake-0001` needs a Dash0 private location; not mapped |
-| Orders API with token | api/http | 🔴 | every 1h from uk-london, be-brussels | ✖ HTTP 400: invalid synthetic check definition | uses Datadog global variables (e.g. `{{ GLOBAL_ORDERS_TOKEN }}`); replace with real values<br>`azure:westeurope` has no Dash0 location in the same metro; using `be-brussels` (Western Europe) |
+| Checkout API health | api/http | 🔴 | every 1m from us-north-virginia, de-frankfurt, au-melbourne | not run: the basic-auth password is not in the YAML | basic-auth password is not exported; the check stays disabled until the password is set in the Terraform variable `synthetic_check_passwords` (or in the YAML before `dash0 apply`)<br>assertion `header isInMoreDaysThan` has no Dash0 equivalent and was dropped<br>Datadog alerted only when 2 locations failed; Dash0 evaluates each location<br>`min_failure_duration` not carried over; use retries instead<br>Datadog notification text is not carried over; Dash0 generates its own synthetic alert text<br>`aws:ap-northeast-1` has no Dash0 location in the same metro; using `au-melbourne` (Asia Pacific)<br>private location `pl:private-fake-0001` needs a Dash0 private location; not mapped<br>runs from the public locations only |
+| Orders API with token | api/http | 🟡 | every 1h from uk-london, be-brussels | not run: credential headers are not in the YAML | header `Authorization` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)<br>`azure:westeurope` has no Dash0 location in the same metro; using `be-brussels` (Western Europe) |
 | Checkout browser flow | browser | ⏭️ |  |  | browser tests are not supported by Dash0 synthetic checks yet; skipped |
 | Shop TLS certificate | api/ssl | 🔴 |  |  | `api/ssl` tests are not supported; Dash0 synthetic checks run HTTP requests |
 | Status page | api/http | ✅ | every 5m from uk-london | ✖ status code 503 is not 200 |  |
 | Search API | api/http | ✅ | every 10m from us-oregon | ✖ request timed out |  |
+| Inventory API | api/http | ✅ | every 5m from de-frankfurt | ✔ passed (de-frankfurt, HTTP 200, 124 ms) |  |
+| Pricing API | api/http | ✅ | every 5m from us-oregon | ✖ HTTP 400: invalid synthetic check definition |  |
+| Internal admin health | api/http | 🔴 | every 5m from us-north-virginia | not run: it runs only from private locations | private location `pl:private-fake-0002` needs a Dash0 private location; not mapped<br>every Datadog location is private; created disabled with a placeholder public location |
+| Partner feed | api/http | 🔴 |  |  | the URL contains a credential; recreate the check by hand and keep the secret out of version control |
 
 ## Dashboards
 

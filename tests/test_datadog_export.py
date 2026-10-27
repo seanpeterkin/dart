@@ -181,7 +181,7 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         self.export_datadog(FakeDatadog(title="new"))
         with open(os.path.join(self.out, "dashboards", "abc-111-aaa.json")) as f:
             self.assertEqual(json.load(f)["title"], "new")
-        self.assertEqual(sorted(os.listdir(self.out)), ["dashboards", "metric-types.json", "monitors.json",
+        self.assertEqual(sorted(os.listdir(self.out)), [".gitignore", "dashboards", "metric-types.json", "monitors.json",
                                                         "synthetics"])
 
     def test_accepts_a_datadog_export_json(self):
@@ -190,7 +190,7 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         self.export_datadog(FakeDatadog())
         written = tree(self.out)
         self.assertEqual(written.pop("export.json"), marker)
-        self.assertEqual(sorted(written), ["dashboards", "dashboards/abc-111-aaa.json", "metric-types.json",
+        self.assertEqual(sorted(written), [".gitignore", "dashboards", "dashboards/abc-111-aaa.json", "metric-types.json",
                                            "monitors.json", "synthetics", "synthetics/aaa-bbb-001.json"])
         self.assertEqual(json.loads(written["dashboards/abc-111-aaa.json"])["id"], "abc-111-aaa")
         self.assertEqual(json.loads(written["metric-types.json"]), {"system.cpu.user": "gauge"})

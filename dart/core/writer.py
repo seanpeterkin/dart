@@ -78,9 +78,23 @@ def check_report(out, source):
         raise OutputConflict(f"the last convert into {out} did not finish; re-run `convert {source.key}`.")
 
 
+GITIGNORE = """\
+# Written by dart. The YAML and *.tf files are meant to be committed; these are not.
+*-export/
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+"""
+
+
 def _claim(out, source):
     """Mark `out` as `source`'s before anything in it changes, so a run that dies partway can be re-run."""
     os.makedirs(out, exist_ok=True)
+    if not os.path.exists(os.path.join(out, ".gitignore")):   # never replace the user's own
+        with open(os.path.join(out, ".gitignore"), "w") as f:
+            f.write(GITIGNORE)
     report.write_json(out, {"source": source.key, PENDING: True})
 
 

@@ -9,7 +9,8 @@ tests to Dash0, as Terraform.
   dart compare <source>                                  spot-check migrated alerts: source vs Dash0
 
 Converted output goes to dash0/<source>/ (--out DIR to change it); migrate puts the bundle in
-<out>/<source>-export. Convert refuses a directory that holds another source's output.
+<source>-export/ (--bundle DIR), outside the output, because the bundle holds the source's raw
+definitions including secrets. Convert refuses a directory that holds another source's output.
 
 Sources: datadog
 
@@ -38,7 +39,10 @@ def cmd_convert(source, args):
 
 def cmd_migrate(source, args):
     writer.check_target(args.out, source.info)   # fail before a long export, not after it
-    args.bundle = os.path.join(args.out, f"{source.info.key}-export")
+    out, bundle = os.path.abspath(args.out), os.path.abspath(args.bundle)
+    if bundle == out or bundle.startswith(out + os.sep):
+        raise SourceError(f"--bundle {args.bundle} is inside --out {args.out}; the bundle holds raw "
+                          f"{source.info.display} definitions (secrets included) and must not be committed with the output")
     print(f"Exporting from {source.info.display}")
     source.export(args, args.bundle)
     print("\nConverting")
@@ -81,8 +85,9 @@ def build_parser():
                 sp.add_argument("--out", default=writer.default_out(key))
                 _convert_args(sp, source)
             elif cmd == "migrate":
-                sp.add_argument("--out", default=writer.default_out(key),
-                                help=f"the convert output directory; the bundle goes in <out>/{key}-export")
+                sp.add_argument("--out", default=writer.default_out(key), help="the convert output directory")
+                sp.add_argument("--bundle", default=f"{key}-export",
+                                help="where the export goes; keep it out of version control (it holds secrets)")
                 source.add_export_args(sp)
                 _convert_args(sp, source)
             else:

@@ -103,6 +103,9 @@ class DatadogSource(Source):
         _check_out(out)
         from .client import Datadog
         dd = Datadog()
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, ".gitignore"), "w") as f:
+            f.write("# Raw Datadog definitions, secrets included (synthetic test headers, passwords). Never commit.\n*\n")
         _reset_dir(os.path.join(out, "dashboards"))
         summaries = [] if args.no_dashboards else dd.dashboards()
         filters = [f.lower() for f in args.dashboard_filter or []]
@@ -193,7 +196,8 @@ class DatadogSource(Source):
             result.synthetic_checks.append(Asset(
                 name=test["name"], source_id=str(test.get("public_id", "")), doc=doc, report=entry,
                 channels=entry.pop("channels"),
-                terraform={"basic_auth": bool(entry.get("needs_password")), "live": bool(entry.get("live"))}))
+                terraform={"basic_auth": bool(entry.get("needs_password")), "live": bool(entry.get("live")),
+                           "secret_headers": entry.get("secret_headers", [])}))
         return result
 
     # ----------------------------------------------------------------- compare
