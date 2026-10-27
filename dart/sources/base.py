@@ -9,7 +9,7 @@ To add a source:
   2. Register it in dart/sources/__init__.py.
   3. Add fixtures under tests/fixtures/<key>/ and a golden test, like tests/test_golden.py.
 """
-from ..core.model import SourceInfo
+from ..core.model import SourceError, SourceInfo
 
 
 class Source:
@@ -33,4 +33,9 @@ class Source:
 
     def compare(self, args, out_dir):
         """Optional: evaluate migrated alerts in the source tool and in Dash0, side by side."""
-        raise NotImplementedError(f"compare is not available for {self.info.display}")
+        self.check_compare()
+
+    def check_compare(self):
+        """Raise SourceError unless this source implements compare (the CLI asks before anything else)."""
+        if type(self).compare is Source.compare:
+            raise SourceError(f"compare is not available for {self.info.display}")

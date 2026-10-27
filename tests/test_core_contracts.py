@@ -14,7 +14,7 @@ import requests
 from dart import cli, sources
 from dart.core import bundle, writer
 from dart.core.assets import check_rule, dashboard
-from dart.core.model import Asset, ContractError, ConvertResult, SourceError, SourceInfo
+from dart.core.model import Asset, ContractError, ConvertResult, SourceInfo
 from dart.sources.base import Source
 from dart.sources.datadog import SOURCE as DATADOG, client as dd_client
 from dart.sources.sentry import SOURCE as SENTRY
@@ -246,12 +246,11 @@ class ConvertChecksBundleSourceTest(unittest.TestCase):
             b = os.path.join(tmp, "b")
             with mock.patch("dart.sources.datadog.client.Datadog", return_value=FakeDatadog()), quiet()[0], quiet()[1]:
                 DATADOG.export(parse(DATADOG), b)
-            # Sentry convert is not on the CLI yet; the check it will run is the same function
-            with self.assertRaisesRegex(SourceError, "is a `datadog` bundle"):
-                cli.check_bundle(b, SENTRY)
             legacy = os.path.join(ROOT, "tests", "fixtures", "datadog")   # no export.json: known by its files
-            with self.assertRaisesRegex(SourceError, "is a `datadog` bundle"):
-                cli.check_bundle(legacy, SENTRY)
+            for bundle_dir in (b, legacy):
+                with self.subTest(bundle_dir), self.assertRaisesRegex(SystemExit, "is a `datadog` bundle"):
+                    cli.main(["convert", "sentry", "--bundle", bundle_dir, "--out", os.path.join(tmp, "o")])
+                self.assertFalse(os.path.exists(os.path.join(tmp, "o")))
 
     def test_missing_bundle_refused(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(SystemExit, "no bundle at"):

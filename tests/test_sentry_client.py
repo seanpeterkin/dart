@@ -8,9 +8,7 @@ import unittest
 from contextlib import redirect_stderr
 from unittest import mock
 
-import requests
-
-from dart.sources.sentry.client import Sentry, SentryError
+from dart.sources.sentry.client import Sentry, SentryError, SentryHTTPError
 
 ENV = {"SENTRY_AUTH_TOKEN": "tok", "SENTRY_ORG": "acme"}
 
@@ -218,7 +216,7 @@ class RetryTest(unittest.TestCase):
     def test_429_reset_beyond_cap_raises_only_when_attempts_run_out(self):
         slept = []
         s = FakeSession(*[FakeResponse(429, headers={"X-Sentry-Rate-Limit-Reset": "5000"}) for _ in range(5)])
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(SentryHTTPError):
             client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
         self.assertEqual((slept, len(s.calls)), ([1, 2, 4, 8], 5))
 
@@ -243,7 +241,7 @@ class RetryTest(unittest.TestCase):
     def test_429_without_header_backs_off_then_raises(self):
         slept = []
         s = FakeSession(*[FakeResponse(429) for _ in range(5)])
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(SentryHTTPError):
             client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
         self.assertEqual(slept, [1, 2, 4, 8])
         self.assertEqual(len(s.calls), 5)
@@ -257,13 +255,13 @@ class RetryTest(unittest.TestCase):
     def test_404_not_retried(self):
         slept = []
         s = FakeSession(FakeResponse(404))
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(SentryHTTPError):
             client(s, base_url="https://de.sentry.io", sleep=slept.append).detectors()
         self.assertEqual((len(s.calls), slept), (1, []))
 
     def test_403_names_scope(self):
         s = FakeSession(FakeResponse(403))
-        with self.assertRaisesRegex(requests.HTTPError, "alerts:read"):
+        with self.assertRaisesRegex(SentryHTTPError, "alerts:read"):
             client(s, base_url="https://de.sentry.io").detectors()
         self.assertEqual(len(s.calls), 1)
 
@@ -279,9 +277,17 @@ class ScopeAndCredentialTest(unittest.TestCase):
         c = client(FakeSession(FakeResponse(401)), base_url="https://de.sentry.io")
         self.assertIsNone(c.teams())
 
+    def test_non_json_answer_is_a_sentry_error(self):
+        class Html(FakeResponse):
+            def json(self):
+                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+        c = client(FakeSession(Html(200)), base_url="https://de.sentry.io")
+        with self.assertRaisesRegex(SentryError, "HTTP 200 but no JSON"):
+            c.detectors()
+
     def test_members_500_is_not_swallowed(self):
         c = client(FakeSession(FakeResponse(500)), base_url="https://de.sentry.io")
-        with self.assertRaises(requests.HTTPError):
+        with self.assertRaises(SentryHTTPError):
             c.members()
 
     def test_missing_token_names_env_var(self):

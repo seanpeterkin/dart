@@ -1,0 +1,236 @@
+{
+  "source": "sentry",
+  "dashboards": [],
+  "alerts": [
+    {
+      "name": "API p95 latency",
+      "id": "9",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: p95(span.duration) | environment:prod over 15m",
+      "status": "approximated",
+      "notes": [
+        "assumed service.name = project slug `backend`",
+        "threshold 1600 ms \u2192 1.6 s",
+        "threshold 250 ms \u2192 0.25 s"
+      ],
+      "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"backend\", deployment_environment_name=\"prod\"}[15m]))) > $__threshold",
+      "channels": [],
+      "file": "api-p95-latency.yaml"
+    },
+    {
+      "name": "Web failure rate",
+      "id": "10",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: failure_rate() over 5m",
+      "status": "approximated",
+      "notes": [
+        "Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR",
+        "assumed service.name = project slug `web`",
+        "resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed"
+      ],
+      "promql": "sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"web\", otel_span_status_code=\"ERROR\"}[5m])) / sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"web\"}[5m])) > $__threshold",
+      "channels": [],
+      "file": "web-failure-rate.yaml"
+    },
+    {
+      "name": "Orders too quiet",
+      "id": "11",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: count() | environment:prod over 1h",
+      "status": "approximated",
+      "notes": [
+        "assumed service.name = project slug `backend`"
+      ],
+      "promql": "((sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"backend\", deployment_environment_name=\"prod\"}[1h]))) or vector(0)) < $__threshold",
+      "channels": [],
+      "file": "orders-too-quiet.yaml"
+    },
+    {
+      "name": "Slow batch jobs",
+      "id": "12",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: avg(span.duration) | environment:prod over 4h",
+      "status": "approximated",
+      "notes": [
+        "assumed service.name = project slug `backend`",
+        "threshold 3000 ms \u2192 3 s",
+        "disabled in Sentry",
+        "evaluation interval raised to 5m (Dash0 requires it for windows over 70m)"
+      ],
+      "promql": "histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"backend\", deployment_environment_name=\"prod\"}[4h]))) > $__threshold",
+      "channels": [],
+      "file": "slow-batch-jobs.yaml"
+    },
+    {
+      "name": "Error anomaly",
+      "id": "13",
+      "type": "metric_issue/dynamic",
+      "query": "events: count() | environment:prod over 15m",
+      "status": "manual",
+      "notes": [
+        "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
+        "assumed service.name = project slug `backend`",
+        "Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created"
+      ],
+      "promql": "sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"backend\", deployment_environment_name=\"prod\"}[15m]))",
+      "channels": []
+    },
+    {
+      "name": "Errors up vs last hour",
+      "id": "14",
+      "type": "metric_issue/percent",
+      "query": "events: count() over 10m",
+      "status": "manual",
+      "notes": [
+        "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
+        "assumed service.name = project slug `web`",
+        "percent change against 1h earlier, Sentry conditions HIGH > 40: whether `comparison` is the change in percent or Sentry's 100\u00b1X form is unconfirmed (seanpeterkin/dart#14 Q1); change expression kept, no rule created"
+      ],
+      "promql": "100 * ((sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m]))) - (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h)))) / (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h)))",
+      "channels": []
+    },
+    {
+      "name": "Web error logs",
+      "id": "15",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: count() | severity:error environment:staging over 10m",
+      "status": "approximated",
+      "notes": [
+        "Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR",
+        "assumed service.name = project slug `web`",
+        "Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition)"
+      ],
+      "promql": "sum (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", service_name=\"web\", deployment_environment_name=\"staging\"}[10m])) > $__threshold",
+      "channels": [],
+      "file": "web-error-logs.yaml"
+    },
+    {
+      "name": "Users hitting errors",
+      "id": "16",
+      "type": "metric_issue/static",
+      "query": "events: count_unique(user) over 1h",
+      "status": "manual",
+      "notes": [
+        "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
+        "aggregate `count_unique(user)` not supported on Sentry errors",
+        "query not translatable; no rule created"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "Deleted project latency",
+      "id": "17",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: p50(span.duration) over 15m",
+      "status": "manual",
+      "notes": [
+        "project 99 not in projects.json"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "nightly-billing",
+      "id": "21",
+      "type": "cron",
+      "query": "crontab 0 2 * * *",
+      "status": "manual",
+      "notes": [
+        "Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "Error Monitor",
+      "id": "22",
+      "type": "error",
+      "query": "",
+      "status": "manual",
+      "notes": [
+        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "Issue Stream",
+      "id": "23",
+      "type": "issue_stream",
+      "query": "",
+      "status": "manual",
+      "notes": [
+        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "App size",
+      "id": "24",
+      "type": "preprod_size_analysis",
+      "query": "",
+      "status": "manual",
+      "notes": [
+        "Sentry detector type `preprod_size_analysis` has no Dash0 equivalent"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "Web request rate",
+      "id": "100",
+      "type": "metric_issue/static",
+      "query": "events_analytics_platform: epm() | environment:staging over 1m",
+      "status": "approximated",
+      "notes": [
+        "assumed service.name = project slug `web`",
+        "Sentry LOW threshold 300 not carried over (Dash0 has two levels)",
+        "resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed"
+      ],
+      "promql": "60 * sum (rate({otel_metric_name=\"dash0.spans\", service_name=\"web\", deployment_environment_name=\"staging\"}[1m])) > $__threshold",
+      "channels": [],
+      "file": "web-request-rate.yaml"
+    },
+    {
+      "name": "Page backend on-call",
+      "id": "5",
+      "type": "workflow",
+      "query": "",
+      "status": "manual",
+      "notes": [
+        "alert workflows and their notifications are converted in a later release"
+      ],
+      "promql": null,
+      "channels": []
+    },
+    {
+      "name": "New issues in backend",
+      "id": "40",
+      "type": "workflow",
+      "query": "",
+      "status": "manual",
+      "notes": [
+        "alert workflows and their notifications are converted in a later release"
+      ],
+      "promql": null,
+      "channels": []
+    }
+  ],
+  "synthetics": [
+    {
+      "name": "Web health",
+      "id": "20",
+      "type": "uptime",
+      "url": "https://web.example.com/health",
+      "status": "manual",
+      "notes": [
+        "uptime conversion not available yet"
+      ],
+      "channels": []
+    }
+  ],
+  "channels": {},
+  "validation": {}
+}

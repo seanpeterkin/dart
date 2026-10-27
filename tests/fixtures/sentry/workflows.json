@@ -1,0 +1,96 @@
+[
+  {
+    "actionFilters": [
+      {
+        "actions": [
+          {
+            "config": {
+              "targetDisplay": "backend-alerts",
+              "targetIdentifier": "",
+              "targetType": "specific"
+            },
+            "data": {},
+            "id": "a5",
+            "integrationId": "1",
+            "status": "active",
+            "type": "slack"
+          }
+        ],
+        "conditions": [],
+        "id": "f5",
+        "logicType": "any",
+        "organizationId": "1"
+      }
+    ],
+    "config": {
+      "frequency": 10
+    },
+    "detectorIds": [
+      "9",
+      "11"
+    ],
+    "enabled": true,
+    "environment": null,
+    "id": "5",
+    "name": "Page backend on-call",
+    "organizationId": "1",
+    "owner": null,
+    "triggers": {
+      "actions": [],
+      "conditions": [],
+      "id": "t5",
+      "logicType": "any-short",
+      "organizationId": "1"
+    }
+  },
+  {
+    "actionFilters": [
+      {
+        "actions": [
+          {
+            "config": {
+              "targetDisplay": null,
+              "targetIdentifier": "232692",
+              "targetType": "user"
+            },
+            "data": {},
+            "id": "a40",
+            "integrationId": null,
+            "status": "active",
+            "type": "email"
+          }
+        ],
+        "conditions": [],
+        "id": "f40",
+        "logicType": "all",
+        "organizationId": "1"
+      }
+    ],
+    "config": {
+      "frequency": 30
+    },
+    "detectorIds": [
+      "22"
+    ],
+    "enabled": true,
+    "environment": "prod",
+    "id": "40",
+    "name": "New issues in backend",
+    "organizationId": "1",
+    "owner": "team:40",
+    "triggers": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": true,
+          "conditionResult": true,
+          "id": "c40",
+          "type": "first_seen_event"
+        }
+      ],
+      "id": "t40",
+      "logicType": "any-short",
+      "organizationId": "1"
+    }
+  }
+]

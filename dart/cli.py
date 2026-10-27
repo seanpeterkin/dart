@@ -12,10 +12,11 @@ Converted output goes to dash0/<source>/ (--out DIR to change it); migrate puts 
 <source>-export/ (--bundle DIR), outside the output, because the bundle holds the source's raw
 definitions including secrets. Convert refuses a directory that holds another source's output.
 
-Sources: datadog
+Sources: datadog, sentry
 
 Credentials come from the environment or a .env file:
   Datadog: DD_SITE, DD_API_KEY, DD_APP_KEY                   (read-only scopes are enough)
+  Sentry:  SENTRY_AUTH_TOKEN, SENTRY_ORG, optional SENTRY_BASE_URL   (sentry.io; read-only scopes)
   Dash0:   DASH0_API_URL, DASH0_AUTH_TOKEN, DASH0_DATASET    (for --validate and compare)
 """
 import argparse
@@ -68,6 +69,7 @@ def cmd_migrate(source, args):
 
 
 def cmd_compare(source, args):
+    source.check_compare()
     writer.check_report(args.out, source.info)
     source.compare(args, args.out)
 

@@ -19,6 +19,7 @@ _ERRORS_NOTE = ("Sentry error events counted as OTel exception span events; exce
 _SEGMENT_DATASETS = ("transactions", "generic_metrics")
 _WIDGET_SIGNALS = {"spans": "spans", "transaction-like": "spans", "logs": "logs", "error-events": ERRORS_SIGNAL}
 _RANK = {TRANSLATED: 0, APPROXIMATED: 1, MANUAL: 2}
+QUERY_MISSING = "query missing from export"
 
 
 @dataclass
@@ -63,7 +64,7 @@ def translate(dataset, event_types, aggregate, conditions, columns, opts: Sentry
             f"dataset `{dataset}` with event types {sorted(event_types or [])}"
         return _manual([f"Sentry {what} has no Dash0 equivalent"])
     if conditions is None:
-        return _manual(["query missing from export"])
+        return _manual([QUERY_MISSING])
     parsed = parse_search(conditions)
     if parsed.terms is None:
         return _manual(parsed.notes)

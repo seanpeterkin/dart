@@ -23,6 +23,7 @@ directory itself is never moved, replaced or chmod-ed.
 Run-time state and personal data are stripped (see _strip), so an unchanged configuration exports
 byte-identical.
 """
+import json
 import os
 import re
 import shutil
@@ -31,8 +32,10 @@ import tempfile
 
 from ...core import bundle as core_bundle
 from ...core.bundle import EXPORT_FILE, EXPORT_VERSION   # noqa: F401  (EXPORT_FILE is re-exported)
-from ...core.model import SourceInfo
+from ...core.model import ConvertResult, SourceError, SourceInfo
 from ..base import Source
+from .errors import SentryError
+from .options import SentryOptions
 
 SOURCE_KEY = "sentry"
 MARKER = core_bundle.marker(SOURCE_KEY)   # never removed: tells an interrupted Sentry bundle from someone else's files
@@ -56,7 +59,7 @@ USER_OWNER_KEEP = ("type", "id")   # a user owner keeps who-it-is by id only; te
 def _id_key(value):
     """Numeric ids in numeric order ("9" before "10"), then the rest alphabetically."""
     s = str(value)
-    return (not s.isdigit(), int(s) if s.isdigit() else s)
+    return (not s.isdecimal(), int(s) if s.isdecimal() else s)   # isdigit() accepts "²", which int() refuses
 
 
 def _sorted(items, key="id"):
@@ -85,6 +88,85 @@ def _remove_file(path):
         os.remove(path)
 
 
+def _load_json(path):
+    """A bundle file's JSON; a broken one is the user's to fix (re-export), not a traceback."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except OSError as e:   # a directory, unreadable, a dangling symlink
+        raise SourceError(f"{path} cannot be read ({e.strerror or e}); run export again") from None
+    except ValueError as e:
+        raise SourceError(f"{path} is not valid JSON ({e}); run export again") from None
+
+
+def _strings(v):
+    return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+
+def _shape_problem(name, doc):
+    """What makes bundle file `name` unusable for convert, or None. Detector and workflow content is
+    checked per item by the converters (a bad item is reported, not fatal); everything else is here."""
+    if name == EXPORT_FILE:
+        if not isinstance(doc, dict) or doc.get("source") != SOURCE_KEY:
+            return "does not describe a Sentry export"
+        filters = doc.get("filters")
+        if not isinstance(filters, dict):
+            return "`filters` is not an object"
+        project = filters.get("project")
+        if project is not None and not (isinstance(project, dict) and _strings(project.get("slugs"))):
+            return "`filters.project` must be an object with a list of project slugs"
+        return None
+    if not isinstance(doc, list) or not all(isinstance(i, dict) for i in doc):
+        return "is not a list of objects"
+    if name == "projects.json":
+        for p in doc:
+            pid, slug = p.get("id"), p.get("slug")
+            if not (isinstance(slug, str) and slug) or not isinstance(pid, (str, int)) or isinstance(pid, bool):
+                return f"project {p!r} needs a string `slug` and a string or integer `id`"
+    return None
+
+
+def _bundle_file(bundle, name, required):
+    """Bundle file `name`, read and shape-checked in one place; None when absent and not required. Every
+    problem (missing, a directory, unreadable, bad JSON, wrong shape) is a SourceError naming the file."""
+    path = os.path.join(bundle, name)
+    if not os.path.lexists(path):
+        if required:
+            raise SourceError(f"{path} is missing; this bundle is incomplete. Run `dart export {SOURCE_KEY}` again")
+        return None
+    doc = _load_json(path)
+    problem = _shape_problem(name, doc)
+    if problem:
+        raise SourceError(f"{path} {problem}; run `dart export {SOURCE_KEY}` again")
+    return doc
+
+
+def _load_project_map(path):
+    """--project-map FILE (YAML `projects: {slug: service.name}`) -> dict; None when not given."""
+    if path is None:
+        return None
+    import yaml
+    try:
+        with open(path) as f:
+            doc = yaml.safe_load(f)
+    except OSError as e:
+        raise SourceError(f"--project-map {path}: cannot read it ({e.strerror})") from None
+    except yaml.YAMLError as e:
+        raise SourceError(f"--project-map {path}: not valid YAML ({e})") from None
+    if not isinstance(doc, dict) or set(doc) != {"projects"}:
+        raise SourceError(f"--project-map {path}: expected exactly one key, `projects`, mapping each Sentry "
+                          "project slug to a Dash0 service.name")
+    pmap = doc["projects"]
+    if not isinstance(pmap, dict) or not pmap:
+        raise SourceError(f"--project-map {path}: `projects` must be a non-empty mapping of project slug to "
+                          "service.name")
+    for slug, service in pmap.items():
+        if not isinstance(slug, str) or not slug or not isinstance(service, str) or not service.strip():
+            raise SourceError(f"--project-map {path}: project `{slug}` needs a non-empty service.name string, "
+                              f"got {service!r}")
+    return dict(pmap)
+
+
 def _member(m):
     """Only what email routing needs; pending invites (no user) cannot receive alerts."""
     teams = m.get("teams")
@@ -103,7 +185,7 @@ def _project_ids(slugs, projects):
     by_slug = {p["slug"]: p["id"] for p in projects}
     unknown = sorted(set(slugs) - set(by_slug))
     if unknown:
-        raise ValueError(f"--project: no Sentry project with slug {', '.join(unknown)}; nothing was written")
+        raise SentryError(f"--project: no Sentry project with slug {', '.join(unknown)}; nothing was written")
     return sorted({by_slug[s] for s in slugs}, key=_id_key)
 
 
@@ -120,7 +202,7 @@ def _check_out(out):
     """Refuse an `out` this export would damage: another tool's bundle, or symlinks at bundle paths."""
     found = core_bundle.foreign_owner(out, SOURCE_KEY)
     if found and found[1] != EXPORT_FILE:
-        raise ValueError(f"{out} holds {found[1]} from a {found[0]} export; refusing to write a Sentry bundle "
+        raise SentryError(f"{out} holds {found[1]} from a {found[0]} export; refusing to write a Sentry bundle "
                          "there (use another --out)")
     ddir = os.path.join(out, DASHBOARDS)
     links = [n for n in (*LIST_FILES, EXPORT_FILE, MARKER, DASHBOARDS) if os.path.islink(os.path.join(out, n))]
@@ -128,16 +210,16 @@ def _check_out(out):
         links += [f"{DASHBOARDS}/{n}" for n in sorted(os.listdir(ddir))
                   if n.endswith(".json") and os.path.islink(os.path.join(ddir, n))]
     if links:
-        raise ValueError(f"{out}: {', '.join(links)} is a symlink; an export only replaces files it wrote, "
+        raise SentryError(f"{out}: {', '.join(links)} is a symlink; an export only replaces files it wrote, "
                          "refusing")
     if os.path.lexists(os.path.join(out, EXPORT_FILE)):
         source = core_bundle.read_source(os.path.join(out, EXPORT_FILE))
         if source != SOURCE_KEY:
-            raise ValueError(f"{out}/{EXPORT_FILE} is from source {source!r}, not {SOURCE_KEY!r}; refusing to "
+            raise SentryError(f"{out}/{EXPORT_FILE} is from source {source!r}, not {SOURCE_KEY!r}; refusing to "
                              "overwrite another export (use another --out)")
     elif not os.path.exists(os.path.join(out, MARKER)) and os.path.isdir(ddir) \
             and any(n.endswith(".json") for n in os.listdir(ddir)):
-        raise ValueError(f"{out}/{DASHBOARDS} holds *.json files of unknown origin (no {EXPORT_FILE}, no "
+        raise SentryError(f"{out}/{DASHBOARDS} holds *.json files of unknown origin (no {EXPORT_FILE}, no "
                          f"{MARKER}); refusing to delete them (use another --out)")
 
 
@@ -171,6 +253,11 @@ def _publish(bundle, stage, out, with_dashboards):
 class SentrySource(Source):
     info = SourceInfo(key="sentry", display="Sentry", channels_from="alert workflows")
 
+    def add_convert_args(self, sp):
+        sp.add_argument("--project-map", metavar="FILE",
+                        help="YAML `projects: {<project slug>: <service.name>}`; projects not listed are assumed "
+                             "to send service.name = their slug")
+
     def add_export_args(self, sp):
         sp.add_argument("--dashboard-filter", action="append", metavar="TEXT",
                         help="only dashboards whose title contains TEXT (case-insensitive); repeat for several")
@@ -189,7 +276,10 @@ class SentrySource(Source):
         sentry = client.Sentry()
         created = not os.path.lexists(out)
         os.makedirs(out, exist_ok=True)
-        lock = core_bundle.acquire_lock(out, SOURCE_KEY)
+        try:
+            lock = core_bundle.acquire_lock(out, SOURCE_KEY)
+        except RuntimeError as e:   # core's lock is shared with Datadog; here it is a Sentry user error
+            raise SentryError(str(e)) from None
         try:
             _check_out(out)
             bundle = self._fetch(sentry, args)   # {relative path: data}; nothing in `out` touched yet
@@ -265,7 +355,7 @@ class SentrySource(Source):
                 print(f"  warning: dashboard id {i} not found in Sentry", file=sys.stderr)
         bad = sorted(str(d["id"]) for d in summaries if not _SAFE_ID.match(str(d["id"])))
         if bad:
-            raise ValueError(f"unexpected Sentry dashboard id(s) {bad}; nothing was written")
+            raise SentryError(f"unexpected Sentry dashboard id(s) {bad}; nothing was written")
         out = []
         for d in summaries:
             did = str(d["id"])
@@ -275,7 +365,48 @@ class SentrySource(Source):
 
     # ----------------------------------------------------------------- convert
     def convert(self, args, bundle):
-        raise NotImplementedError("Sentry convert lands in a later release")
+        """Detectors -> check rules (uptime: synthetic checks); everything else is reported for review.
+        The export.json stamp is compared before and after reading, so a bundle an export published into
+        meanwhile is refused instead of converted half old, half new."""
+        from .detectors import Ctx, convert_detector, workflow_entry
+        before = core_bundle.read_stamp(bundle)
+        if before is None:   # cli.check_bundle lets a bundle with neither export.json nor marker through
+            raise SourceError(f"{bundle} has no {EXPORT_FILE}, so it is not a complete Sentry bundle; run "
+                              f"`dart export {SOURCE_KEY} --out {bundle}`")
+        filters = _bundle_file(bundle, EXPORT_FILE, required=True)["filters"]
+        opts = SentryOptions(_load_project_map(getattr(args, "project_map", None)))
+        result = ConvertResult()
+        projects = _bundle_file(bundle, "projects.json", required=False)
+        if opts.project_map is not None:
+            if projects is None:
+                result.messages.append("--project-map not checked against projects: projects.json missing")
+            for slug in sorted(set(opts.project_map) - {p.get("slug") for p in projects or []}):
+                if projects is not None:
+                    result.messages.append(f"--project-map: project `{slug}` is not in projects.json; unused")
+        ddir = os.path.join(bundle, DASHBOARDS)
+        if not filters.get("no_dashboards") and os.path.isdir(ddir):
+            n = sum(1 for name in os.listdir(ddir) if name.endswith(".json"))
+            if n:
+                result.messages.append(f"{n} dashboards not converted yet (Sentry dashboards land in a later release)")
+        if filters.get("project"):
+            slugs = ", ".join(filters["project"]["slugs"])
+            result.messages.append(f"export limited to projects {slugs} (--project): other projects' monitors and "
+                                   "alerts are not in this bundle")
+        if filters.get("no_detectors"):
+            result.messages.append("monitors and alerts were not exported (--no-detectors); none converted")
+        else:
+            detectors = _bundle_file(bundle, "detectors.json", required=True)
+            workflows = _bundle_file(bundle, "workflows.json", required=True)
+            ctx = Ctx(self.info, opts, projects)
+            for det in sorted(detectors, key=lambda d: _id_key(d.get("id"))):
+                kind, asset = convert_detector(det, ctx)
+                getattr(result, kind).append(asset)
+            for wf in sorted(workflows, key=lambda w: _id_key(w.get("id"))):
+                result.check_rules.append(workflow_entry(wf))
+        if core_bundle.read_stamp(bundle) != before:
+            raise SourceError(f"bundle changed while converting; re-run (an export published into {bundle} "
+                              "meanwhile)")
+        return result
 
 
 SOURCE = SentrySource()

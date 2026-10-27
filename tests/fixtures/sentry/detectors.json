@@ -1,0 +1,763 @@
+[
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 1600,
+          "conditionResult": 75,
+          "id": "91",
+          "type": "gt"
+        },
+        {
+          "comparison": 250,
+          "conditionResult": 50,
+          "id": "92",
+          "type": "gt"
+        },
+        {
+          "comparison": 250,
+          "conditionResult": 0,
+          "id": "93",
+          "type": "lte"
+        }
+      ],
+      "id": "g9",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "5900",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "p95(span.duration)",
+            "dataset": "events_analytics_platform",
+            "environment": "prod",
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 900
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4900",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "description": "Checkout API is slow",
+    "enabled": true,
+    "id": "9",
+    "name": "API p95 latency",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "1",
+    "type": "metric_issue",
+    "workflowIds": [
+      "5"
+    ]
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 0.05,
+          "conditionResult": 75,
+          "id": "101",
+          "type": "gt"
+        },
+        {
+          "comparison": 0.02,
+          "conditionResult": 0,
+          "id": "102",
+          "type": "lte"
+        }
+      ],
+      "id": "g10",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "5300",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "failure_rate()",
+            "dataset": "events_analytics_platform",
+            "environment": null,
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 300
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4300",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "10",
+    "name": "Web failure rate",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "2",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 10,
+          "conditionResult": 75,
+          "id": "111",
+          "type": "lt"
+        },
+        {
+          "comparison": 20,
+          "conditionResult": 50,
+          "id": "112",
+          "type": "lt"
+        },
+        {
+          "comparison": 20,
+          "conditionResult": 0,
+          "id": "113",
+          "type": "gte"
+        }
+      ],
+      "id": "g11",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "53600",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "count()",
+            "dataset": "events_analytics_platform",
+            "environment": "prod",
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 3600
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "43600",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "11",
+    "name": "Orders too quiet",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "1",
+    "type": "metric_issue",
+    "workflowIds": [
+      "5"
+    ]
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 3000,
+          "conditionResult": 75,
+          "id": "121",
+          "type": "gt"
+        },
+        {
+          "comparison": 3000,
+          "conditionResult": 0,
+          "id": "122",
+          "type": "lte"
+        }
+      ],
+      "id": "g12",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "514400",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "avg(span.duration)",
+            "dataset": "events_analytics_platform",
+            "environment": "prod",
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 14400
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "414400",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": false,
+    "id": "12",
+    "name": "Slow batch jobs",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "1",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": {
+            "seasonality": "auto",
+            "sensitivity": "low",
+            "thresholdType": 0
+          },
+          "conditionResult": 75,
+          "id": "131",
+          "type": "anomaly_detection"
+        }
+      ],
+      "id": "g13",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "dynamic"
+    },
+    "dataSources": [
+      {
+        "id": "5900",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "count()",
+            "dataset": "events",
+            "environment": "prod",
+            "eventTypes": [
+              "error"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 900
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4900",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "13",
+    "name": "Error anomaly",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "1",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 40,
+          "conditionResult": 75,
+          "id": "141",
+          "type": "gt"
+        },
+        {
+          "comparison": 40,
+          "conditionResult": 0,
+          "id": "142",
+          "type": "lte"
+        }
+      ],
+      "id": "g14",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": 3600,
+      "detectionType": "percent"
+    },
+    "dataSources": [
+      {
+        "id": "5600",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "count()",
+            "dataset": "events",
+            "environment": null,
+            "eventTypes": [
+              "error"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 600
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4600",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "14",
+    "name": "Errors up vs last hour",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "2",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 700,
+          "conditionResult": 50,
+          "id": "151",
+          "type": "gt"
+        },
+        {
+          "comparison": 700,
+          "conditionResult": 0,
+          "id": "152",
+          "type": "lte"
+        }
+      ],
+      "id": "g15",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "5600",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "count()",
+            "dataset": "events_analytics_platform",
+            "environment": "staging",
+            "eventTypes": [
+              "trace_item_log"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "severity:error",
+            "timeWindow": 600
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4600",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "15",
+    "name": "Web error logs",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "2",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 25,
+          "conditionResult": 75,
+          "id": "161",
+          "type": "gt"
+        }
+      ],
+      "id": "g16",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "53600",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "count_unique(user)",
+            "dataset": "events",
+            "environment": null,
+            "eventTypes": [
+              "error"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 3600
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "43600",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "16",
+    "name": "Users hitting errors",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "1",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 800,
+          "conditionResult": 75,
+          "id": "171",
+          "type": "gt"
+        },
+        {
+          "comparison": 800,
+          "conditionResult": 0,
+          "id": "172",
+          "type": "lte"
+        }
+      ],
+      "id": "g17",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "5900",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "p50(span.duration)",
+            "dataset": "events_analytics_platform",
+            "environment": null,
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 900
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "4900",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "17",
+    "name": "Deleted project latency",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "99",
+    "type": "metric_issue",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": "failure",
+          "conditionResult": 75,
+          "id": "201",
+          "type": "eq"
+        },
+        {
+          "comparison": "success",
+          "conditionResult": 0,
+          "id": "202",
+          "type": "eq"
+        }
+      ],
+      "id": "g20",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "downtimeThreshold": 3,
+      "environment": "prod",
+      "mode": 1,
+      "recoveryThreshold": 1
+    },
+    "dataSources": [
+      {
+        "id": "271",
+        "organizationId": "1",
+        "queryObj": {
+          "body": null,
+          "headers": [],
+          "intervalSeconds": 60,
+          "method": "GET",
+          "timeoutMs": 5000,
+          "traceSampling": false,
+          "url": "https://web.example.com/health"
+        },
+        "sourceId": "267",
+        "type": "uptime_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "20",
+    "name": "Web health",
+    "owner": null,
+    "projectId": "2",
+    "type": "uptime_domain_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": null,
+    "config": {},
+    "dataSources": [
+      {
+        "id": "99",
+        "organizationId": "1",
+        "queryObj": {
+          "config": {
+            "checkin_margin": 5,
+            "max_runtime": 30,
+            "schedule": "0 2 * * *",
+            "schedule_type": "crontab",
+            "timezone": "UTC"
+          },
+          "environments": [],
+          "id": "4242",
+          "name": "nightly-billing",
+          "slug": "nightly-billing",
+          "status": "active"
+        },
+        "sourceId": "4242",
+        "type": "cron_monitor"
+      }
+    ],
+    "enabled": true,
+    "id": "21",
+    "name": "nightly-billing",
+    "owner": null,
+    "projectId": "1",
+    "type": "monitor_check_in_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": null,
+    "config": {},
+    "dataSources": null,
+    "enabled": true,
+    "id": "22",
+    "name": "Error Monitor",
+    "projectId": "1",
+    "type": "error",
+    "workflowIds": [
+      "40"
+    ]
+  },
+  {
+    "conditionGroup": null,
+    "config": {},
+    "dataSources": null,
+    "enabled": true,
+    "id": "23",
+    "name": "Issue Stream",
+    "projectId": "1",
+    "type": "issue_stream",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": null,
+    "config": {},
+    "dataSources": null,
+    "enabled": true,
+    "id": "24",
+    "name": "App size",
+    "projectId": "2",
+    "type": "preprod_size_analysis",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": 900,
+          "conditionResult": 75,
+          "id": "1001",
+          "type": "gt"
+        },
+        {
+          "comparison": 500,
+          "conditionResult": 50,
+          "id": "1002",
+          "type": "gt"
+        },
+        {
+          "comparison": 300,
+          "conditionResult": 25,
+          "id": "1003",
+          "type": "gt"
+        },
+        {
+          "comparison": 300,
+          "conditionResult": 0,
+          "id": "1004",
+          "type": "lte"
+        }
+      ],
+      "id": "g100",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "comparisonDelta": null,
+      "detectionType": "static"
+    },
+    "dataSources": [
+      {
+        "id": "560",
+        "organizationId": "1",
+        "queryObj": {
+          "id": "3",
+          "snubaQuery": {
+            "aggregate": "epm()",
+            "dataset": "events_analytics_platform",
+            "environment": "staging",
+            "eventTypes": [
+              "trace_item_span"
+            ],
+            "extrapolationMode": "unknown",
+            "id": "7",
+            "query": "",
+            "timeWindow": 60
+          },
+          "status": 0,
+          "subscription": "12/345"
+        },
+        "sourceId": "460",
+        "type": "snuba_query_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "100",
+    "name": "Web request rate",
+    "owner": {
+      "id": "40",
+      "name": "Backend",
+      "type": "team"
+    },
+    "projectId": "2",
+    "type": "metric_issue",
+    "workflowIds": []
+  }
+]

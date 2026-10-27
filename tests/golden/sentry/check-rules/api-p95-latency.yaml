@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: api-p95-latency
+spec:
+  groups:
+  - name: sentry
+    interval: 1m0s
+    rules:
+    - alert: API p95 latency
+      expr: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="backend", deployment_environment_name="prod"}[15m]))) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: API p95 latency
+        description: Checkout API is slow
+        dash0-threshold-critical: '1.6'
+        dash0-enabled: 'true'
+        dash0-threshold-degraded: '0.25'
+      labels:
+        migrated_from: sentry
+        source_id: '9'

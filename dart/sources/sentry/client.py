@@ -12,6 +12,8 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from .errors import SentryError, SentryHTTPError   # noqa: F401  (SentryError is re-exported)
+
 DEFAULT_BASE = "https://sentry.io"
 PER_PAGE = 100
 BACKOFF = (1, 2, 4, 8)            # seconds between the 5 attempts
@@ -21,10 +23,6 @@ MAX_PAGES = 1000                  # 100k items per list; more means a server-sid
 
 _LINK = re.compile(r'<[^>]*>((?:\s*;\s*\w+\s*=\s*"[^"]*")*)')
 _ATTR = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
-
-
-class SentryError(Exception):
-    pass
 
 
 def _region_ok(url):
@@ -85,18 +83,24 @@ class Sentry:
     def _request(self, url, params, scope):
         headers = {"Authorization": f"Bearer {self.token}"}
         for attempt in range(len(BACKOFF) + 1):
-            r = self.session.get(url, headers=headers, params=params, timeout=60)
+            try:
+                r = self.session.get(url, headers=headers, params=params, timeout=60)
+            except requests.RequestException as e:   # DNS, refused connection, timeout
+                raise SentryError(f"cannot reach Sentry at {url}: {e}") from None
             if r.status_code < 400:
-                return r.json(), r.headers
+                try:
+                    return r.json(), r.headers
+                except ValueError:
+                    raise SentryError(f"Sentry answered {url} with HTTP {r.status_code} but no JSON") from None
             if r.status_code != 429 and r.status_code not in RETRY_STATUS:
-                raise requests.HTTPError(self._explain(r.status_code, url, scope), response=r)
+                raise SentryHTTPError(self._explain(r.status_code, url, scope), r.status_code)
             if attempt == len(BACKOFF):
                 break
             delay = self._delay(r, attempt)
             what = "rate limited" if r.status_code == 429 else f"Sentry {r.status_code}"
             print(f"  {what}, sleeping {delay}s", file=sys.stderr)
             self.sleep(delay)
-        raise requests.HTTPError(f"Sentry {r.status_code} on {url} after {attempt + 1} attempts", response=r)
+        raise SentryHTTPError(f"Sentry {r.status_code} on {url} after {attempt + 1} attempts", r.status_code)
 
     def _delay(self, r, attempt):
         """Seconds until X-Sentry-Rate-Limit-Reset (429 only, at most the cap), else exponential backoff."""
@@ -148,8 +152,8 @@ class Sentry:
         """None when the token may not read this (401/403); [] means readable but empty."""
         try:
             return self._paginate(path, scope)
-        except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code in (401, 403):
+        except SentryHTTPError as e:
+            if e.status in (401, 403):
                 return None
             raise
 

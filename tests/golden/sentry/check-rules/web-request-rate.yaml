@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: web-request-rate
+spec:
+  groups:
+  - name: sentry
+    interval: 1m0s
+    rules:
+    - alert: Web request rate
+      expr: 60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", deployment_environment_name="staging"}[1m])) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Web request rate
+        description: Web request rate
+        dash0-threshold-critical: '900'
+        dash0-enabled: 'true'
+        dash0-threshold-degraded: '500'
+      labels:
+        migrated_from: sentry
+        source_id: '100'

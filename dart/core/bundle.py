@@ -68,6 +68,17 @@ def read_source(path):
     return doc.get("source") if isinstance(doc, dict) else None
 
 
+def read_stamp(path):
+    """(inode, mtime_ns) of `path`/export.json, or None when it is absent. A convert compares the stamp
+    taken before reading a bundle with the one after: an export that published in between replaced
+    export.json (a new file, so a new inode), and the files read may mix two exports."""
+    try:
+        st = os.stat(os.path.join(path, EXPORT_FILE))
+    except FileNotFoundError:
+        return None
+    return st.st_ino, st.st_mtime_ns
+
+
 def foreign_owner(path, me):
     """(source, evidence) when `path` holds a bundle, or a running or interrupted export, that is not
     source `me`'s; None when it is `me`'s or nothing says whose it is. `source` is None when export.json

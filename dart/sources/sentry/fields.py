@@ -143,6 +143,12 @@ _SPAN_STATUS_ERRORS = ("internal_error", "invalid_argument", "deadline_exceeded"
                        "unimplemented", "unavailable", "data_loss", "unauthenticated")
 
 
+def environment_filter(env) -> Tuple[Filter, Optional[str]]:
+    """A detector's `environment` as the filter (and note) an `environment:<env>` search term gives."""
+    otel, _, note = _SIMPLE["environment"]
+    return Filter(otel, "is", (env,)), note
+
+
 def _no_equivalent(key):
     return (key in _NO_EQUIVALENT or key.startswith(("user.", "trace.", "sentry.")) or "[" in key)
 

@@ -8,6 +8,7 @@ import requests
 
 from dart.core import bundle
 from dart.core.eventquery import build
+from dart.sources.sentry.errors import SentryError
 
 import test_sentry_export as sentry_export  # a module, so its TestCases are not collected twice
 from test_sentry_export import FakeClient, snapshot
@@ -53,7 +54,7 @@ class ExportGapsTest(unittest.TestCase):
             f.write("{}")
         os.symlink(victim, os.path.join(self.out, "dashboards", "99.json"))
         before = snapshot(self.out)
-        with self.assertRaisesRegex(ValueError, "dashboards/99.json is a symlink"):
+        with self.assertRaisesRegex(SentryError, "dashboards/99.json is a symlink"):
             self.export(FakeClient(stamp=2))
         self.assertEqual(snapshot(self.out), before)
         with open(victim) as f:
@@ -63,11 +64,11 @@ class ExportGapsTest(unittest.TestCase):
         os.makedirs(self.out, exist_ok=True)
         with open(os.path.join(self.out, "export.json"), "w") as f:
             f.write("{not json")
-        with self.assertRaisesRegex(ValueError, "export.json is from source None"):
+        with self.assertRaisesRegex(SentryError, "export.json is from source None"):
             self.export(FakeClient())
         os.remove(os.path.join(self.out, "export.json"))
         os.makedirs(os.path.join(self.out, "export.json"))   # a directory: no raw OSError
-        with self.assertRaisesRegex(ValueError, "export.json is from source None"):
+        with self.assertRaisesRegex(SentryError, "export.json is from source None"):
             self.export(FakeClient())
 
     def test_l3_users_empty_out_survives_a_failed_fetch(self):
