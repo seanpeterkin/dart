@@ -174,7 +174,7 @@ class DatadogSource(Source):
             core_bundle.clean_stale_staging(out, SOURCE_KEY)
             _stage_and_publish(files, out)
         finally:
-            os.remove(lock)
+            lock.release()
             if created and not os.listdir(out):
                 os.rmdir(out)   # a failed first export leaves nothing behind
 

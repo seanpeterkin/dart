@@ -12,6 +12,11 @@ import re
 import shutil
 import sys
 
+try:
+    import fcntl
+except ImportError:   # Windows
+    fcntl = None
+
 EXPORT_FILE = "export.json"
 EXPORT_VERSION = 1
 # bundles that predate export.json, recognised by the files their export always wrote
@@ -95,38 +100,97 @@ def _pid_alive(pid):
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        return True   # the process exists but belongs to someone else
     return True
 
 
-def acquire_lock(out, key):
-    """One export per `out`: an O_EXCL lock file holding our PID; a dead holder's lock is removed."""
-    path = os.path.join(out, lock_file(key))
-    for _ in range(2):
+class ExportLock:
+    """One export per bundle directory. Release with release() (idempotent).
+
+    On POSIX the lock is an flock on the lock file: the kernel drops it when the holder exits, so a crash,
+    or Ctrl-C before the PID is written, never leaves a lock that blocks later runs, and two processes
+    cannot both take over a dead holder's file. The file still records the holder's PID for messages.
+    Elsewhere an O_EXCL lock file holding the PID is used, and a dead holder's file is removed."""
+
+    def __init__(self, out, key):
+        self.path = os.path.join(out, lock_file(key))
+        self.fd = None
+        if fcntl is not None:
+            self._flock()
+        else:
+            self._exclusive_create()
+
+    def _holder(self):
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
+            with open(self.path) as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+
+    def _busy(self, pid):
+        return RuntimeError(f"another export into {os.path.dirname(self.path)} is running (lock {self.path}, "
+                            f"pid {pid}); if none is, delete {self.path}")
+
+    def _flock(self):
+        for _ in range(10):
+            fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o644)
             try:
-                with open(path) as f:
-                    pid = int(f.read().strip())
-            except (OSError, ValueError):
-                pid = None
-            if pid is None or _pid_alive(pid):
-                raise RuntimeError(f"another export into {out} is running (lock {path}, pid {pid}); if none is, "
-                                   f"delete {path}") from None
-            print(f"  note: removing stale lock {path} of pid {pid}, which is gone", file=sys.stderr)
-            os.remove(path)
-            continue
-        with os.fdopen(fd, "w") as f:
-            f.write(str(os.getpid()))
-        return path
-    raise RuntimeError(f"could not take the export lock {path}; delete it if no export is running")
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                raise self._busy(self._holder()) from None
+            try:   # the file may have been released (unlinked) between our open and our flock: retry
+                same = os.fstat(fd).st_ino == os.stat(self.path).st_ino
+            except FileNotFoundError:
+                same = False
+            if not same:
+                os.close(fd)
+                continue
+            old = self._holder()
+            if old is not None and old != os.getpid():
+                print(f"  note: taking over the stale lock {self.path} of pid {old}, which no longer holds it",
+                      file=sys.stderr)
+            os.ftruncate(fd, 0)
+            os.write(fd, str(os.getpid()).encode())
+            self.fd = fd
+            return
+        raise RuntimeError(f"could not take the export lock {self.path}; delete it if no export is running")
+
+    def _exclusive_create(self):
+        for _ in range(2):
+            try:
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+            except FileExistsError:
+                pid = self._holder()
+                if pid is None or _pid_alive(pid):
+                    raise self._busy(pid) from None
+                print(f"  note: removing stale lock {self.path} of pid {pid}, which is gone", file=sys.stderr)
+                os.remove(self.path)
+                continue
+            with os.fdopen(fd, "w") as f:
+                f.write(str(os.getpid()))
+            return
+        raise RuntimeError(f"could not take the export lock {self.path}; delete it if no export is running")
+
+    def release(self):
+        try:
+            os.remove(self.path)   # while still holding it, so nobody locks the file we are deleting
+        except FileNotFoundError:
+            pass   # already gone; never hide the error that is being propagated
+        if self.fd is not None:
+            os.close(self.fd)   # drops the flock
+            self.fd = None
+
+
+def acquire_lock(out, key):
+    return ExportLock(out, key)
 
 
 def clean_stale_staging(out, key):
-    """Remove staging directories an interrupted export of `key` left behind (the caller holds the lock)."""
+    """Remove staging directories an interrupted export of `key` left behind (the caller holds the lock).
+    A file or symlink with that name is not ours to remove recursively, so it is left alone."""
     for name in sorted(os.listdir(out)):
-        if name.startswith(staging_prefix(key)):
-            path = os.path.join(out, name)
+        path = os.path.join(out, name)
+        if name.startswith(staging_prefix(key)) and os.path.isdir(path) and not os.path.islink(path):
             print(f"  note: removing {path} left by an interrupted export", file=sys.stderr)
             shutil.rmtree(path)

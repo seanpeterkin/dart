@@ -128,7 +128,10 @@ _MAPPED_SPAN_KEYS = ("span.kind", "span.status", "span.op", "span.name", "span.s
 _SENTRY_KEYS = ("platform", "os", "browser", "device", "geo", "sdk")
 _SENTRY_PREFIXES = ("transaction.", "measurements.", "timestamp", "sdk.", "platform.")
 # Labels Dash0 documents on span metrics (research doc section 8): a negation on them is faithful
-_DOCUMENTED_SPAN_LABELS = ("http.route", "service.name", "dash0.operation.name", "dash0.operation.type")
+_DOCUMENTED_SPAN_LABELS = ("http.route", "http.response.status_code", "service.name", "dash0.operation.name",
+                           "dash0.operation.type")
+# service.name is a resource attribute on dash0.logs too, so a negation on it is faithful for logs as well
+_DOCUMENTED_LOG_LABELS = ("service.name",)
 _DURATION_SIZE_KEY = re.compile(r"(duration|self_time|size|length|bytes)$")
 _UNIT_VALUE = re.compile(r"^\d+(\.\d+)?(ms|s|m|min|h|hr|d|day|w|wk|b|kb|mb|gb|tb|kib|mib|gib|tib|bytes)$", re.I)
 # Sentry log severity is free text; known spellings -> Dash0 severity range
@@ -248,11 +251,16 @@ def map_term(term, ctx: Ctx) -> Mapped:
     if ctx.errors:
         return _manual(f"Sentry error field `{key}` has no known Dash0 span event attribute")
     otel = key[len("resource."):] if key.startswith("resource.") else key
-    if term.op in ("is_not", "not_exists") and not (ctx.signal == "spans" and otel in _DOCUMENTED_SPAN_LABELS):
+    documented = otel in (_DOCUMENTED_SPAN_LABELS if ctx.signal == "spans" else
+                          _DOCUMENTED_LOG_LABELS if ctx.signal == "logs" else ())
+    if term.op in ("is_not", "not_exists") and not documented:
         return _manual(f"negated filter on unmapped `{key}`: the attribute may not exist in Dash0, "
                        "and a negation on a missing label matches everything")
     if _DURATION_SIZE_KEY.search(key) and any(_UNIT_VALUE.match(v) for v in term.values):
         return _manual(f"`{key}:{','.join(term.values)}` is a Sentry duration/size value; units differ in Dash0")
+    if documented:
+        return _simple(key, otel, term, APPROXIMATED,
+                       f"`{key}` mapped to `{otel}`, a label Dash0 documents on {ctx.signal} metrics")
     return _simple(key, otel, term, APPROXIMATED, f"`{key}` assumed to be the attribute `{otel}` in Dash0")
 
 

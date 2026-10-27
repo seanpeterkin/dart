@@ -18,6 +18,8 @@ from unittest import mock
 
 import requests
 
+from dart.core import bundle as core_bundle
+
 from dart.sources.sentry import SOURCE
 
 MEMBERS = [
@@ -466,14 +468,13 @@ class ExportTest(unittest.TestCase):
     def test_concurrent_export_fails_fast(self):
         self.export(FakeClient())
         before = snapshot(self.out)
-        with open(self.lock_path(), "w") as f:
-            f.write(str(os.getpid()))   # a live process holds the lock
+        holder = core_bundle.acquire_lock(self.out, "sentry")   # a running export holds the lock
         fake = FakeClient()
         with self.assertRaisesRegex(RuntimeError, re.escape(self.lock_path())):
             self.export(fake)
         self.assertEqual(fake.project_args, [])   # failed before fetching anything
         self.assertTrue(os.path.exists(self.lock_path()))
-        os.remove(self.lock_path())
+        holder.release()
         self.assertEqual(snapshot(self.out), before)
 
     @unittest.skipUnless(os.name == "posix", "PID probing is POSIX-only")
