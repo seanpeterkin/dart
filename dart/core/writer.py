@@ -89,35 +89,55 @@ def _yaml(path, doc):
         yaml.safe_dump(doc, f, sort_keys=False, allow_unicode=True, width=1000)
 
 
-def _unique(base, used, ident):
-    """File / Terraform key for an asset; two assets with the same name must not overwrite each other."""
+def _unique(base, used, ident, shared):
+    """File / Terraform key for an asset; two assets with the same name must not overwrite each other.
+
+    When several assets share a name (`shared`), every one of them gets its source id as a suffix, so
+    the keys do not depend on the order the source listed them in (a re-export must not swap them)."""
     name = base
-    if name in used:
-        name = f"{base}-{slug(str(ident))}" if ident not in (None, "") else base
-        n = 2
-        while name in used:
-            name, n = f"{base}-{n}", n + 1
+    if shared and ident not in (None, ""):
+        name = f"{base}-{slug(str(ident))}"
+    n = 2
+    while name in used:
+        name, n = f"{base}-{n}", n + 1
     used.add(name)
     return name
 
 
-def _write_kind(assets, out, subdir, label, channels):
+def _channel_keys(result):
+    """{handle: Terraform key}. Keys come from the sorted handles, and two handles that fold to the same
+    key (`@slack-ops.alerts`, `@slack-ops-alerts`) get `_2`, `_3`, ... instead of overwriting each other."""
+    handles = sorted({c["handle"] for kind in (result.check_rules, result.synthetic_checks)
+                      for a in kind for c in a.channels})
+    keys, used = {}, set()
+    for h in handles:
+        base = key = terraform.hcl_key(h.lstrip("@"))
+        n = 2
+        while key in used:
+            key, n = f"{base}_{n}", n + 1
+        used.add(key)
+        keys[h] = key
+    return keys
+
+
+def _write_kind(assets, out, subdir, label, channels, channel_keys):
     """Write one kind of asset; returns (report entries, Terraform tuples, {file: doc})."""
     reports, tf, docs, used = [], [], {}, set()
+    names = [slug(a.name) for a in assets if a.doc is not None]
     for a in assets:
         entry = a.report
         entry.setdefault("name", a.name)
         entry.setdefault("notes", [])
         ch_keys = []
         for c in a.channels:
-            k = terraform.hcl_key(c["handle"].lstrip("@"))
+            k = channel_keys[c["handle"]]
             channels[k] = c
             ch_keys.append(k)
         if subdir != "dashboards":
             entry["channels"] = a.channels
         if a.doc is not None:
             base = slug(a.name)
-            key = _unique(base, used, a.source_id)
+            key = _unique(base, used, a.source_id, names.count(base) > 1)
             a.doc["metadata"]["name"] = key
             if key != base:
                 entry["notes"].append(f"another asset has the same name; written as `{key}.yaml`")
@@ -147,10 +167,11 @@ def write(result, source, out, dataset=None, run_validation=False):
             if f.endswith(".yaml"):
                 os.remove(os.path.join(out, sub, f))
 
-    channels = {}
-    dash_reports, tf_dash, _ = _write_kind(result.dashboards, out, "dashboards", "dashboard", channels)
-    rule_reports, tf_rules, _ = _write_kind(result.check_rules, out, "check-rules", "alert", channels)
-    syn_reports, tf_syn, syn_docs = _write_kind(result.synthetic_checks, out, "synthetic-checks", "synthetic", channels)
+    channels, keys = {}, _channel_keys(result)
+    dash_reports, tf_dash, _ = _write_kind(result.dashboards, out, "dashboards", "dashboard", channels, keys)
+    rule_reports, tf_rules, _ = _write_kind(result.check_rules, out, "check-rules", "alert", channels, keys)
+    syn_reports, tf_syn, syn_docs = _write_kind(result.synthetic_checks, out, "synthetic-checks", "synthetic",
+                                                channels, keys)
     for m in result.messages:
         print(f"  {m}")
 

@@ -66,6 +66,11 @@ def _check_out(out):
                              "another export (use another --out)")
 
 
+def _monitor_order(mon):
+    mid = mon.get("id")
+    return (0, int(mid), "") if isinstance(mid, int) or str(mid).isdigit() else (1, 0, str(mid))
+
+
 def _reset_dir(path):
     os.makedirs(path, exist_ok=True)
     for f in os.listdir(path):
@@ -170,7 +175,8 @@ class DatadogSource(Source):
                                            report={"name": dd["title"], "id": dd.get("id"), "widgets": widgets}))
 
         mconv = MonitorConverter(mapping, types, self.info)
-        for mon in _load_json(os.path.join(bundle, "monitors.json"), []):
+        # by id, so a re-export that lists monitors in another order converts identically (#34)
+        for mon in sorted(_load_json(os.path.join(bundle, "monitors.json"), []), key=_monitor_order):
             if mon.get("type") == "synthetics alert":
                 # Datadog creates one of these per synthetic test; the test itself is migrated
                 result.messages.append(f"monitor `{mon['name']}` belongs to a synthetic test and is migrated with it")

@@ -9,8 +9,10 @@
           "widget": "Requests",
           "type": "timeseries",
           "group": null,
-          "status": "translated",
-          "notes": [],
+          "status": "approximated",
+          "notes": [
+            "metric type of `app.requests` unknown; assumed gauge (a counter would need increase/rate)"
+          ],
           "queries": [
             {
               "source": "sum:app.requests{*}",
