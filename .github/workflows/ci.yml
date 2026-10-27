@@ -140,7 +140,6 @@ jobs:
     name: Coverage of changed lines (advisory)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +151,9 @@ jobs:
       - run: pip install -r requirements.txt -c constraints.txt coverage==7.17.0 diff-cover==11.0.0
       - run: coverage run --source=dart -m unittest discover -s tests
       - run: coverage xml
-      - run: diff-cover coverage.xml --compare-branch="origin/${{ github.base_ref }}" --fail-under=90 --markdown-report "$RUNNER_TEMP/cov.md"
+      - name: diff-cover (advice only; the step may fail without failing the job)
+        continue-on-error: true
+        run: diff-cover coverage.xml --compare-branch="origin/${{ github.base_ref }}" --fail-under=90 --markdown-report "$RUNNER_TEMP/cov.md"
       - if: always()
         run: cat "$RUNNER_TEMP/cov.md" >> "$GITHUB_STEP_SUMMARY" || true
 

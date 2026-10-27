@@ -77,7 +77,7 @@ class MatcherOracleTest(unittest.TestCase):
                 keys = sorted({k for k, _, _ in terms})
                 wrong = []
                 for combo in itertools.product(VALUES, repeat=len(keys)):
-                    tags = {k: v for k, v in zip(keys, combo) if v is not None}
+                    tags = {keys[i]: v for i, v in enumerate(combo) if v is not None}
                     labels = {label_of(k): v for k, v in tags.items()}
                     if dd_matches(terms, tags) != prom_matches(matchers, labels):
                         wrong.append(tags)
