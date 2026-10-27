@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
 | Widgets | 21 | 10 | 3 | 8 |
-| Alerts | 10 | 5 | 1 | 4 |
+| Alerts | 10 | 4 | 1 | 5 |
 | Synthetic tests | 10 | 4 | 1 | 4 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
@@ -66,9 +66,9 @@ Datadog (query alert): `avg(last_5m):avg:checkout.latency{env:prod} ** 2 > 1`
 Datadog (composite): `1000001 && 1000002`  
 - composite monitors combine other monitors; recreate as one PromQL expression with `and`/`or`
 
-### ✅ Checkout log volume (dashboard range)
+### 🔴 Checkout log volume (dashboard range)
 Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("$__range") > 5`  
-Dash0: `sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$__range])) > $__threshold` 
+- query not parseable: log monitor window `$__range` is not a duration
 
 ## Synthetic tests → synthetic checks
 
@@ -158,7 +158,7 @@ Dash0: `sum (increase({otel_metric_name="dash0.logs", service_name="checkout"}[$
   Dash0: `sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))`
 - **Error ratio**  
   Datadog: `e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()`  
-  Dash0: `(sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))`
+  Dash0: `(sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left() (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))`
 - **Queue depth change**  
   Datadog: `avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)`  
   Dash0: `avg by (k8s_namespace_name) (max_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[60s]))`

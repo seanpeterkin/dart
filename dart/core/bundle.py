@@ -113,7 +113,7 @@ def acquire_lock(out, key):
                 pid = None
             if pid is None or _pid_alive(pid):
                 raise RuntimeError(f"another export into {out} is running (lock {path}, pid {pid}); if none is, "
-                                   f"delete {path}")
+                                   f"delete {path}") from None
             print(f"  note: removing stale lock {path} of pid {pid}, which is gone", file=sys.stderr)
             os.remove(path)
             continue

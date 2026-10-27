@@ -148,6 +148,8 @@ class GoldenConvertTest(unittest.TestCase):
 
     def assertGolden(self, golden_dir, got):
         if UPDATE:
+            if os.environ.get("CI") == "true":
+                self.fail("UPDATE_GOLDEN=1 rewrites the golden files; never set it in CI")
             write_tree(golden_dir, got)
             self.skipTest(f"golden regenerated in {golden_dir}")
         want = tree(golden_dir)

@@ -1,13 +1,12 @@
 locals {
   # key => YAML file under ../check-rules and the notification channels it routes to
   check_rules = {
-    high_cpu_on_host_name               = { file = "high-cpu-on-host-name.yaml", channels = ["slack_ops_alerts", "pagerduty_checkout_oncall"] }
-    checkout_error_rate                 = { file = "checkout-error-rate.yaml", channels = ["oncall_example_com", "opsgenie_payments", "slack_ops_alerts"] }
-    checkout_error_logs                 = { file = "checkout-error-logs.yaml", channels = ["webhook_incident_bot"] }
-    checkout_p95_latency                = { file = "checkout-p95-latency.yaml", channels = ["teams_checkout_channel"] }
-    order_volume_drop                   = { file = "order-volume-drop.yaml", channels = ["slack_ops_alerts"] }
-    checkout_latency_anomaly            = { file = "checkout-latency-anomaly.yaml", channels = [] }
-    checkout_log_volume_dashboard_range = { file = "checkout-log-volume-dashboard-range.yaml", channels = [] }
+    high_cpu_on_host_name    = { file = "high-cpu-on-host-name.yaml", channels = ["slack_ops_alerts", "pagerduty_checkout_oncall"] }
+    checkout_error_rate      = { file = "checkout-error-rate.yaml", channels = ["oncall_example_com", "opsgenie_payments", "slack_ops_alerts"] }
+    checkout_error_logs      = { file = "checkout-error-logs.yaml", channels = ["webhook_incident_bot"] }
+    checkout_p95_latency     = { file = "checkout-p95-latency.yaml", channels = ["teams_checkout_channel"] }
+    order_volume_drop        = { file = "order-volume-drop.yaml", channels = ["slack_ops_alerts"] }
+    checkout_latency_anomaly = { file = "checkout-latency-anomaly.yaml", channels = [] }
   }
 
   check_rule_docs = {

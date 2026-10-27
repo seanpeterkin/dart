@@ -23,7 +23,7 @@ The tool assumes your telemetry is OpenTelemetry: services instrumented with OTe
 
 | Tool | Version | Used for |
 | --- | --- | --- |
-| Python | 3.10 or later recommended, with `requests` and `PyYAML`. 3.9 works, but only gets older `requests`/`urllib3` releases without current security fixes | Running the CLI |
+| Python | 3.10 or later, with `requests` and `PyYAML` (`pip install -r requirements.txt`) | Running the CLI |
 | Terraform | 1.5 or later | Applying the generated module |
 | Dash0 CLI (optional) | Any recent | `dash0 apply` for teams not using Terraform |
 

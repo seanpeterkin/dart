@@ -9,7 +9,7 @@ import yaml
 
 from . import report, terraform, validate as validation
 from .assets import slug
-from .model import channel_display, channel_id, check_result
+from .model import channel_id, check_result
 
 KINDS = (("dashboards", "dashboard"), ("check-rules", "alert"), ("synthetic-checks", "synthetic"))
 MARKER = report.JSON_NAME   # its `source` field records which source wrote the directory

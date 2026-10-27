@@ -177,7 +177,8 @@ class SyntheticsConverter:
             method = "get"
 
         headers, secret_headers = [], []
-        for k, v in (req.get("headers") or {}).items():
+        # by name, so the output does not depend on the key order of the bundle JSON
+        for k, v in sorted((req.get("headers") or {}).items(), key=lambda kv: (kv[0].lower(), kv[0])):
             if _SECRET_NAME.search(k):
                 secret_headers.append(k)
                 v = ""

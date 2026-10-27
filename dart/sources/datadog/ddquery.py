@@ -639,12 +639,13 @@ def translate(node, ctx: Ctx) -> PQ:
         match = ""
         if not a.scalar and not b.scalar and a.groups is not None and b.groups is not None and set(a.groups) != set(b.groups):
             if not b.groups:
-                match = " on() group_left"
+                # the empty label list is required: `group_left (expr)` would read `(expr)` as the list
+                match = " on() group_left()"
             elif not a.groups:
-                match = " on() group_right"
+                match = " on() group_right()"
             else:
                 common = sorted(set(a.groups) & set(b.groups))
-                match = f" on({', '.join(common)}) group_left"
+                match = f" on({', '.join(common)}) group_left()"
                 ctx.approx("formula operands grouped by different tags; joined on the common tags")
         groups = a.groups if not a.scalar else b.groups
         if a.groups and b.groups and len(b.groups) > len(a.groups):
