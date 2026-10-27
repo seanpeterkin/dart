@@ -1,10 +1,11 @@
 name: Security
 
+# Called by CI on every push and pull request, and run weekly on its own to catch newly published CVEs.
 on:
-  push:
-  pull_request:
+  workflow_call:
   schedule:
-    - cron: "0 6 * * 1"   # weekly, to catch newly published CVEs
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ jobs:
     name: Secret scan (gitleaks, full history)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # Run the gitleaks CLI from its pinned image instead of gitleaks-action: the action calls
@@ -28,8 +29,8 @@ jobs:
     name: Static analysis (bandit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       - run: pip install bandit==1.7.10
@@ -39,9 +40,10 @@ jobs:
     name: Dependency audit (pip-audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       - run: pip install pip-audit==2.7.3
-      - run: pip-audit -r requirements.txt
+      # constraints.txt holds the exact versions CI tests with, on every supported Python (3.10+)
+      - run: pip-audit --strict -r constraints.txt

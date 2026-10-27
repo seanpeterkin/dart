@@ -8,3 +8,9 @@ dash0/
 .terraform/
 *.tfstate*
 terraform.tfvars
+*-export/
+*.tfvars
+!*.tfvars.example
+.claude/
+CLAUDE.md
+.dart-*-staging-*/

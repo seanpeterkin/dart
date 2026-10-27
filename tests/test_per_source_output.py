@@ -176,7 +176,7 @@ class PerSourceOutputTest(unittest.TestCase):
             out = os.path.join(self.tmp, sub)
             self._write(out, f"{sub}/old.yaml")
             before = tree(out)
-            self.assertRefused(lambda: self.datadog(out), "migration-report.json", "`datadog`")
+            self.assertRefused(lambda out=out: self.datadog(out), "migration-report.json", "`datadog`")
             self.assertEqual(tree(out), before, sub)
 
     def test_unmarked_terraform_refused(self):
@@ -205,7 +205,7 @@ class PerSourceOutputTest(unittest.TestCase):
             out = os.path.join(self.tmp, f"out{i}")
             self._write(out, "migration-report.json", text)
             before = tree(out)
-            self.assertRefused(lambda: self.datadog(out), "migration-report.json")
+            self.assertRefused(lambda out=out: self.datadog(out), "migration-report.json")
             self.assertEqual(tree(out), before, text)
 
     def test_marker_that_is_a_directory_refused(self):

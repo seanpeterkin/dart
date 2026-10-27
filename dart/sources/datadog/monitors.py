@@ -169,6 +169,8 @@ class MonitorConverter:
             return None, m.group("cmp"), notes, "manual"
         groups = [to_label(self.mapping.log_field(g.strip().strip('"'))) for g in chain.get("by", "").split(",") if g.strip().strip('"')]
         win = chain.get("last", '"5m"').strip('"')
+        if not re.fullmatch(r"\d+[smhdw]", win):
+            raise dq.TranslationError(f"log monitor window `{win}` is not a duration")
         sel = logs_selector(m.group("q").replace('\\"', '"'), self.mapping, notes)
         by = f" by ({', '.join(groups)})" if groups else ""
         return f"sum{by} (increase({sel}[{win}]))", m.group("cmp"), notes, status

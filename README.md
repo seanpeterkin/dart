@@ -67,17 +67,24 @@ The tool has two halves: a **source** reads one tool's assets, and a shared **wr
 ## Development
 
 ```bash
-pip3 install -r requirements.txt
+pip3 install -r requirements.txt -c constraints.txt
 python3 -m unittest discover -s tests -v
 ```
 
-`tests/test_golden.py` compares `convert` output for the bundles in `tests/fixtures/datadog*` with `tests/golden/`. After an intended output change, regenerate with `UPDATE_GOLDEN=1 python3 -m unittest discover -s tests` and review the diff.
+`tests/test_golden.py` compares `convert` output for the bundles in `tests/fixtures/datadog*` with `tests/golden/`. After an intended output change, regenerate with `UPDATE_GOLDEN=1 python3 -m unittest discover -s tests`, review the diff, and describe it under `## Golden changes` in the pull request (CI requires that heading when `tests/golden/` changes). `UPDATE_GOLDEN=1` fails under CI.
 
-Every push and pull request runs two GitHub Actions workflows:
+Every push to `main` and every pull request runs the CI workflow. Its `All checks` job passes only when every gate passed, so it is the one status to wait for before merging:
 
-| Workflow | Checks |
+| Gate | Checks |
 | --- | --- |
-| CI | Unit tests on Python 3.9, 3.11 and 3.13; converts `tests/fixtures/smoke` and runs `terraform fmt -check` and `terraform validate` on the generated module |
-| Security | gitleaks secret scan over the full git history, bandit static analysis, pip-audit dependency audit (also weekly) |
+| Unit tests | Python 3.10, 3.12 and 3.13, installed against `constraints.txt` |
+| Lint | `ruff check --select F,E9,B,PLE` |
+| Every query parses | `tests/tools/to_prom_rules.py` turns the goldens and a fresh convert into one rules file; `promtool check rules` parses every check rule and dashboard query |
+| Convert is deterministic | `tests/tools/check_determinism.py`: three converts (two hash seeds, one shuffled bundle) must be byte-identical |
+| Generated Terraform validates | `terraform fmt -check` and `terraform validate` on the smoke convert and every golden module |
+| Pull request hygiene | No `.claude/`, `CLAUDE.md`, `.env`, `*.tfvars`, state, `dash0/` or `*-export/` in the diff; a `## Golden changes` section when goldens change; conventional PR title (advisory) |
+| Security | gitleaks over the full history, bandit, pip-audit of `constraints.txt` (also weekly on its own) |
+
+A coverage report for the changed lines (diff-cover, 90%) runs on pull requests as advice and does not block. The test suite also checks itself: every test must assert something (`tests/test_meta.py`).
 
 Dependabot opens weekly pull requests for Python dependencies and GitHub Actions versions.

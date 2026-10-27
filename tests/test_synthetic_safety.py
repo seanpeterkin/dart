@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess  # nosec B404 - runs git on a temp repo
 import tempfile
 import unittest
@@ -144,6 +145,7 @@ class PrivateLocationTest(unittest.TestCase):
 class BundlePlacementTest(unittest.TestCase):
     """#27: `git add <out>` after a migrate stages no bundle and no tfvars."""
 
+    @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_git_add_out_stages_no_secrets(self):
         with tempfile.TemporaryDirectory() as repo:
             out = os.path.join(repo, "dash0", "datadog")
