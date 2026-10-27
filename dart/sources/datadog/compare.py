@@ -14,6 +14,7 @@ import requests
 import yaml
 
 from ...core.dash0 import Dash0
+from ...core.validate import needs_credentials
 from .client import Datadog
 from .monitors import _LOG_MON, _METRIC_MON, _secs, window
 
@@ -75,7 +76,12 @@ def _d0(d0, expr, at=None):
     if at:
         data["time"] = at
     r = requests.post(f"{d0.base}/api/prometheus/api/v1/query", headers=d0.h, timeout=60, data=data)
-    body = r.json()
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    if body.get("status") != "success":
+        raise RuntimeError(f"Dash0 query failed: {body.get('error') or body.get('message') or f'HTTP {r.status_code}'}")
     out = {}
     for s in body.get("data", {}).get("result", []):
         vals = [str(v).lower() for k, v in sorted(s["metric"].items()) if k != "deployment_environment_name"]
@@ -149,7 +155,11 @@ def compare_synthetics(report_path):
                   + (f" {total:7.0f} ms" if total is not None else ""))
         if not latest:
             print("  datadog  no results yet")
-        doc = yaml.safe_load(open(os.path.join(out_dir, "synthetic-checks", e["file"])))
+        if needs_credentials(e):
+            print(f"  dash0    not test-run: {needs_credentials(e)}")
+            continue
+        with open(os.path.join(out_dir, "synthetic-checks", e["file"])) as f:
+            doc = yaml.safe_load(f)
         att, err = d0.test_synthetic_check(doc)
         if err:
             print(f"  dash0    error: {err}")

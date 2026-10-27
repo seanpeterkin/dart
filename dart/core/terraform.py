@@ -90,6 +90,18 @@ variable "synthetic_check_passwords" {{
   default     = {{}}
   sensitive   = true
 }}
+
+variable "synthetic_check_headers" {{
+  description = <<-EOT
+    Credential header values (Authorization, API keys, cookies) for migrated
+    synthetic checks, keyed by check key and then header name. They are never
+    written to the YAML files. A check stays disabled until all of its credential
+    headers are set here.
+  EOT
+  type        = map(map(string))
+  default     = {{}}
+  sensitive   = true
+}}
 ''')
 
     lines = ["locals {", "  # key => YAML file under ../dashboards", "  dashboards = {"]
@@ -180,6 +192,7 @@ resource "dash0_notification_channel" "migrated" {
     lines += _map_lines([
         (hcl_key(key), f"{{ file = {_hcl_str(fn)}, channels = {json.dumps([hcl_key(c) for c in chans])}, "
                        f"basic_auth = {str(bool((extra or [{}])[0].get('basic_auth'))).lower()}, "
+                       f"secret_headers = {json.dumps((extra or [{}])[0].get('secret_headers') or [])}, "
                        f"live = {str(bool((extra or [{}])[0].get('live', True))).lower()} }}")
         for key, fn, chans, *extra in synthetics])
     lines += ["  }", "",
@@ -192,10 +205,15 @@ resource "dash0_notification_channel" "migrated" {
               "      if contains(keys(dash0_notification_channel.migrated), c)",
               "    ]",
               "  }", "",
-              "  # A check that needs a basic-auth password is enabled only once the password is set.",
+              "  # A check that needs a basic-auth password or credential headers is enabled only once they are set.",
+              "  # Whether a secret is set is not itself secret, so `plan` still shows each check's YAML.",
               "  synthetic_check_enabled = {",
               "    for k, v in local.synthetic_checks : k => (",
-              '      v.basic_auth ? v.live && lookup(var.synthetic_check_passwords, k, "") != "" : local.synthetic_check_docs[k].spec.enabled',
+              "      v.basic_auth || length(v.secret_headers) > 0",
+              '      ? v.live && (!v.basic_auth || nonsensitive(lookup(var.synthetic_check_passwords, k, "") != "")) && alltrue([',
+              '        for h in v.secret_headers : nonsensitive(lookup(lookup(var.synthetic_check_headers, k, {}), h, "") != "")',
+              "      ])",
+              "      : local.synthetic_check_docs[k].spec.enabled",
               "    )",
               "  }",
               "}", "",
@@ -203,7 +221,8 @@ resource "dash0_notification_channel" "migrated" {
   for_each = local.synthetic_checks
 
   # Synthetic checks take channel UUIDs in spec.notifications.channels.
-  # Basic-auth passwords come from var.synthetic_check_passwords, never from the YAML.
+  # Basic-auth passwords and credential headers come from var.synthetic_check_passwords
+  # and var.synthetic_check_headers, never from the YAML.
   synthetic_check_yaml = yamlencode(merge(local.synthetic_check_docs[each.key], {
     spec = merge(local.synthetic_check_docs[each.key].spec, {
       enabled = local.synthetic_check_enabled[each.key]
@@ -216,7 +235,14 @@ resource "dash0_notification_channel" "migrated" {
             basicAuthentication = merge(local.synthetic_check_docs[each.key].spec.plugin.spec.request.basicAuthentication, {
               password = lookup(var.synthetic_check_passwords, each.key, "")
             })
-          }, {}))
+            }, {}), {
+            headers = [
+              for h in try(local.synthetic_check_docs[each.key].spec.plugin.spec.request.headers, []) :
+              contains(local.synthetic_checks[each.key].secret_headers, h.name)
+              ? merge(h, { value = lookup(lookup(var.synthetic_check_headers, each.key, {}), h.name, "") })
+              : h
+            ]
+          })
         })
       })
     })
@@ -247,6 +273,13 @@ output "synthetic_check_urls" {
     if auth:
         ex += ["", "# Basic-auth passwords for synthetic checks (never written to the YAML files)",
                "synthetic_check_passwords = {"] + [f'  # {k} = "..."' for k in auth] + ["}"]
+    hdrs = [(hcl_key(k), x[0]["secret_headers"]) for k, _, _, *x in synthetics if x and x[0].get("secret_headers")]
+    if hdrs:
+        ex += ["", "# Credential headers for synthetic checks (never written to the YAML files)",
+               "synthetic_check_headers = {"]
+        for k, names in hdrs:
+            ex += [f"  # {k} = {{"] + [f'  #   {_hcl_str(n)} = "..."' for n in names] + ["  # }"]
+        ex.append("}")
     _w(tf, "terraform.tfvars.example", "\n".join(ex) + "\n")
     return tf
 

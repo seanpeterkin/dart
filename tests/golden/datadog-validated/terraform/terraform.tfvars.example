@@ -11,3 +11,10 @@ notification_secrets = {
 synthetic_check_passwords = {
   # checkout_api_health = "..."
 }
+
+# Credential headers for synthetic checks (never written to the YAML files)
+synthetic_check_headers = {
+  # orders_api_with_token = {
+  #   "Authorization" = "..."
+  # }
+}

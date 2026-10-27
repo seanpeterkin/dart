@@ -110,13 +110,13 @@ def _diff(name, want, got):
 class FakeDash0:
     """Stands in for core.dash0.Dash0 under --validate: canned, deterministic answers."""
     SYNTHETICS = {
-        "checkout-api-health": ({"location": "de-frankfurt", "statusCode": 200, "duration": 123_600_000,  # rounds to 124 ms, truncates to 123
+        "inventory-api": ({"location": "de-frankfurt", "statusCode": 200, "duration": 123_600_000,  # rounds to 124 ms, truncates to 123
                                  "passedCriticalAssertions": [{}, {}, {}, {}, {}],
                                  "failedCriticalAssertions": []}, None),
         "status-page": ({"location": "uk-london", "statusCode": 503, "duration": 87_000_000,
                          "passedCriticalAssertions": [],
                          "failedCriticalAssertions": [{"explanation": "status code 503 is not 200"}]}, None),
-        "orders-api-with-token": (None, "HTTP 400: invalid synthetic check definition"),
+        "pricing-api": (None, "HTTP 400: invalid synthetic check definition"),
         "search-api": ({"location": "us-oregon", "errorType": "timeout", "errorMessage": "request timed out",
                         "failedCriticalAssertions": []}, None),
     }
@@ -166,7 +166,8 @@ class GoldenConvertTest(unittest.TestCase):
             # the fake must actually drive every rendered branch, or this golden proves less than it claims
             report = got["migration-report.md"].decode()
             for needle in ("· ✔ returns data", "· ∅ no data yet", "· ✖ bad_data", "**Validated against Dash0:**",
-                           "✔ passed (de-frankfurt", "✖ status code 503", "✖ HTTP 400", "✖ request timed out"):
+                           "✔ passed (de-frankfurt", "✖ status code 503", "✖ HTTP 400", "✖ request timed out",
+                           "not run: the basic-auth password", "not run: credential headers"):
                 self.assertIn(needle, report)
         self.assertGolden(GOLDEN_VALIDATED, got)
 

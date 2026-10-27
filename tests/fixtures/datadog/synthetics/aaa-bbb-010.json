@@ -1,0 +1,28 @@
+{
+  "public_id": "aaa-bbb-010",
+  "name": "Partner feed",
+  "type": "api",
+  "subtype": "http",
+  "status": "live",
+  "tags": [],
+  "locations": [
+    "aws:us-east-1"
+  ],
+  "message": "",
+  "config": {
+    "request": {
+      "method": "GET",
+      "url": "https://partner.example.com/feed?format=json&api_key=fixture-query-value"
+    },
+    "assertions": [
+      {
+        "type": "statusCode",
+        "operator": "is",
+        "target": 200
+      }
+    ]
+  },
+  "options": {
+    "tick_every": 300
+  }
+}

@@ -70,7 +70,7 @@ Run the tool with the wrapper script or as a Python module; both take the same a
 python3 -m dart --help
 ```
 
-Keep `.env` out of version control. The generated output, by contrast, is meant to be committed: it becomes the source of truth for your Dash0 dashboards and alerts.
+Keep `.env` out of version control. The generated output, by contrast, is meant to be committed: it becomes the source of truth for your Dash0 dashboards and alerts. Convert writes a `.gitignore` into the output folder that keeps `terraform.tfvars`, Terraform state and `.terraform/` out of commits.
 
 ## Step 1: Export from Datadog
 
@@ -99,7 +99,9 @@ Title filters and ids combine: a dashboard is exported when it matches any filte
 
 Datadog creates a monitor of type `synthetics alert` for every synthetic test. Convert skips those monitors because the synthetic test itself is migrated, alerting included.
 
-Migrating one team at a time keeps each report small enough to review. The bundle contains no secrets, so it can be exported on one machine and converted on another.
+Migrating one team at a time keeps each report small enough to review.
+
+The bundle holds Datadog's raw definitions, secrets included: synthetic test headers, basic-auth passwords, and credentials in test URLs or bodies. Treat it like `.env`. Export writes a `.gitignore` into the bundle so Git skips it, and convert never copies those secrets into its output. To convert on another machine, move the bundle there the way you would move any secret.
 
 ## Step 2: Convert and validate
 
@@ -127,7 +129,7 @@ Dashboards land in a `/Migrated from Datadog` folder in Dash0. Each check rule c
 
 **One folder per source.** Every source has its own output folder, `dash0/<source>/`, and its own Terraform module. Re-running convert for the same source replaces that source's YAML. Convert refuses, and changes nothing, when `--out` points at a folder that holds another source's output, because the next `terraform apply` there would destroy the other source's assets in Dash0. It also refuses a folder with converted YAML or Terraform files but no `migration-report.json`, or with a report that does not name its source (output of the older `dd2dash0`), since it cannot tell which source wrote them.
 
-To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps. It writes the bundle to `<out>/datadog-export` and the output to `--out` (default `dash0/datadog/`):
+To export, convert and validate in a single run, use `migrate`, which accepts the flags of both steps. It writes the bundle to `--bundle` (default `datadog-export`) and the output to `--out` (default `dash0/datadog/`). Because the bundle holds secrets, migrate refuses a `--bundle` inside `--out`:
 
 ```bash
 ./dart.sh migrate datadog --monitor-tags team:payments --validate
@@ -135,7 +137,7 @@ To export, convert and validate in a single run, use `migrate`, which accepts th
 
 Run validation after the Dash0 exporter has been sending data for at least an hour. Queries over metrics that have no data yet show as empty, which is easy to confuse with a naming problem.
 
-For synthetic tests, `--validate` sends each converted check to Dash0's test endpoint, which runs it once from one location without creating it. The report shows the location, HTTP status, duration and any failed assertion.
+For synthetic tests, `--validate` sends each converted check to Dash0's test endpoint, which runs it once from one location without creating it. The report shows the location, HTTP status, duration and any failed assertion. Checks whose password or credential headers are not in the YAML, and checks that ran only from private locations, are not test-run; the report says why.
 
 ## Step 3: Review the migration report
 
@@ -169,7 +171,7 @@ The generated module uses the official `dash0hq/dash0` provider and reads the YA
 | --- | --- |
 | `versions.tf` | Terraform and provider version pins (`dash0hq/dash0 ~> 1.6`) |
 | `provider.tf` | Provider block; credentials come from `DASH0_API_URL` and `DASH0_AUTH_TOKEN` |
-| `variables.tf` | `dataset` and the sensitive `notification_secrets` map |
+| `variables.tf` | `dataset` and the sensitive `notification_secrets`, `synthetic_check_passwords` and `synthetic_check_headers` maps |
 | `dashboards.tf` | One `dash0_dashboard` per YAML file, via `for_each` |
 | `check_rules.tf` | One `dash0_check_rule` per YAML file, with notification channel ids merged in |
 | `synthetic_checks.tf` | One `dash0_synthetic_check` per YAML file, with notification channel ids merged into `spec.notifications.channels` |
@@ -186,6 +188,8 @@ terraform apply
 ```
 
 **Notification channels.** The tool reads `@slack-…`, `@pagerduty-…`, `@opsgenie-…`, `@webhook-…`, `@teams-…` and e-mail handles from monitor messages and creates one Dash0 channel per handle. E-mail channels are created right away. The others need a secret (Slack webhook URL, PagerDuty integration key, Opsgenie API key, webhook URL), so they are only created once you add it. Copy `terraform.tfvars.example` to `terraform.tfvars` and fill it in, or pass the map through `TF_VAR_notification_secrets` from your secret store. Until then, `plan` and `apply` work and the rules simply have no routing.
+
+**Synthetic check credentials.** Basic-auth passwords and credential headers (`Authorization`, `Cookie`, and headers whose name contains `key`, `token`, `secret`, `auth`, `password`, `signature` or `session`) are blank in the YAML. Set them in `synthetic_check_passwords` (keyed by check) and `synthetic_check_headers` (keyed by check, then header name), in `terraform.tfvars` or through `TF_VAR_…`. Each such check stays disabled until all of its credentials are set. A test with a credential in its URL query or body is not converted: recreate it by hand.
 
 **State and CI.** Before the first real apply, add a remote backend (S3, GCS, Terraform Cloud) so the team shares state, and run `plan` on pull requests and `apply` on merge. After that, change dashboards and alerts through the repository, not the Dash0 UI, or the next apply will revert the UI edits.
 
@@ -327,7 +331,7 @@ Datadog API tests of subtype `http` become Dash0 synthetic checks. Browser tests
 | Datadog | Dash0 |
 | --- | --- |
 | Request method, URL, headers, body (`application/json`, form, GraphQL, text) | `request` with the same method, URL, headers and body kind |
-| Basic authentication | `basicAuthentication` |
+| Basic authentication | `basicAuthentication`; the password comes from `synthetic_check_passwords` |
 | `follow_redirects`, `accept_self_signed` | `redirects: follow` or `disabled`, `tls.allowInsecure` |
 | `statusCode` assertion | `status_code` |
 | `responseTime lessThan N` | `timing` (total) `lte N-1 ms`; Dash0 timing assertions accept only `lte` and `gte` |
@@ -343,7 +347,7 @@ Datadog API tests of subtype `http` become Dash0 synthetic checks. Browser tests
 
 Dash0 runs synthetic checks from Brussels, London, Frankfurt, Oregon, North Virginia and Melbourne. Datadog locations map to the same metro where one exists (for example `aws:us-east-1` to `us-north-virginia`, `aws:eu-central-1` to `de-frankfurt`) and otherwise to the nearest region; the report notes every approximation. Private locations are not mapped.
 
-These are flagged for review, and the check is created disabled where it exists: Datadog global variables such as `{{ API_HOST }}` in the URL, headers or body; XPath, JSON schema and other assertions without a Dash0 equivalent; and private locations.
+These are flagged for review, and the check is created disabled: Datadog global variables such as `{{ API_HOST }}` in the URL or body; XPath, JSON schema and other assertions without a Dash0 equivalent; and tests that run only from private locations (the check gets a placeholder public location). A test that runs from both private and public locations keeps the public ones, is marked approximated, and stays enabled.
 
 ## Known differences
 
@@ -385,7 +389,7 @@ Expect these differences between the two platforms:
 | --- | --- | --- |
 | `export datadog` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
 | `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0/datadog`), `--mapping FILE`, `--dataset NAME`, `--validate` |
-| `migrate datadog` | `export` then `convert` in one run; output to `--out` (default `dash0/datadog`), the bundle to `<out>/datadog-export` | All flags of both |
+| `migrate datadog` | `export` then `convert` in one run; output to `--out` (default `dash0/datadog`), the bundle to `--bundle` (default `datadog-export`) | All flags of both |
 | `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output, default `dash0/datadog`) |
 
 | Environment variable | Used by | Purpose |

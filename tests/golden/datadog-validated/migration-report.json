@@ -491,7 +491,7 @@
       "name": "Checkout API health",
       "id": "aaa-bbb-001",
       "type": "api/http",
-      "status": "approximated",
+      "status": "manual",
       "notes": [
         "basic-auth password is not exported; the check stays disabled until the password is set in the Terraform variable `synthetic_check_passwords` (or in the YAML before `dash0 apply`)",
         "assertion `header isInMoreDaysThan` has no Dash0 equivalent and was dropped",
@@ -499,11 +499,12 @@
         "`min_failure_duration` not carried over; use retries instead",
         "Datadog notification text is not carried over; Dash0 generates its own synthetic alert text",
         "`aws:ap-northeast-1` has no Dash0 location in the same metro; using `au-melbourne` (Asia Pacific)",
-        "private location `pl:private-fake-0001` needs a Dash0 private location; not mapped"
+        "private location `pl:private-fake-0001` needs a Dash0 private location; not mapped",
+        "runs from the public locations only"
       ],
       "url": "https://api.example.com/checkout/health",
       "needs_password": true,
-      "live": true,
+      "live": false,
       "dash0": {
         "interval": "1m",
         "locations": [
@@ -522,25 +523,23 @@
       ],
       "file": "checkout-api-health.yaml",
       "validation": {
-        "result": "passed",
-        "location": "de-frankfurt",
-        "status_code": 200,
-        "duration_ms": 124,
-        "passed": 5,
-        "failed": [],
-        "error": null
+        "result": "skipped",
+        "reason": "the basic-auth password is not in the YAML"
       }
     },
     {
       "name": "Orders API with token",
       "id": "aaa-bbb-002",
       "type": "api/http",
-      "status": "manual",
+      "status": "approximated",
       "notes": [
-        "uses Datadog global variables (e.g. `{{ GLOBAL_ORDERS_TOKEN }}`); replace with real values",
+        "header `Authorization` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)",
         "`azure:westeurope` has no Dash0 location in the same metro; using `be-brussels` (Western Europe)"
       ],
       "url": "https://orders.example.com/v1/orders?limit=1",
+      "secret_headers": [
+        "Authorization"
+      ],
       "live": false,
       "dash0": {
         "interval": "1h",
@@ -553,8 +552,8 @@
       "channels": [],
       "file": "orders-api-with-token.yaml",
       "validation": {
-        "result": "error",
-        "error": "HTTP 400: invalid synthetic check definition"
+        "result": "skipped",
+        "reason": "credential headers are not in the YAML"
       }
     },
     {
@@ -640,6 +639,92 @@
         "failed": [],
         "error": "request timed out"
       }
+    },
+    {
+      "name": "Inventory API",
+      "id": "aaa-bbb-007",
+      "type": "api/http",
+      "status": "translated",
+      "notes": [],
+      "url": "https://inventory.example.com/health",
+      "live": true,
+      "dash0": {
+        "interval": "5m",
+        "locations": [
+          "de-frankfurt"
+        ],
+        "assertions": 1
+      },
+      "channels": [],
+      "file": "inventory-api.yaml",
+      "validation": {
+        "result": "passed",
+        "location": "de-frankfurt",
+        "status_code": 200,
+        "duration_ms": 124,
+        "passed": 5,
+        "failed": [],
+        "error": null
+      }
+    },
+    {
+      "name": "Pricing API",
+      "id": "aaa-bbb-008",
+      "type": "api/http",
+      "status": "translated",
+      "notes": [],
+      "url": "https://pricing.example.com/v2/prices",
+      "live": true,
+      "dash0": {
+        "interval": "5m",
+        "locations": [
+          "us-oregon"
+        ],
+        "assertions": 1
+      },
+      "channels": [],
+      "file": "pricing-api.yaml",
+      "validation": {
+        "result": "error",
+        "error": "HTTP 400: invalid synthetic check definition"
+      }
+    },
+    {
+      "name": "Internal admin health",
+      "id": "aaa-bbb-009",
+      "type": "api/http",
+      "status": "manual",
+      "notes": [
+        "private location `pl:private-fake-0002` needs a Dash0 private location; not mapped",
+        "every Datadog location is private; created disabled with a placeholder public location"
+      ],
+      "url": "https://admin.internal.corp/health",
+      "private_only": true,
+      "live": false,
+      "dash0": {
+        "interval": "5m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 1
+      },
+      "channels": [],
+      "file": "internal-admin-health.yaml",
+      "validation": {
+        "result": "skipped",
+        "reason": "it runs only from private locations"
+      }
+    },
+    {
+      "name": "Partner feed",
+      "id": "aaa-bbb-010",
+      "type": "api/http",
+      "status": "manual",
+      "notes": [
+        "the URL contains a credential; recreate the check by hand and keep the secret out of version control"
+      ],
+      "url": "https://partner.example.com/feed?format=json&api_key=REDACTED",
+      "channels": []
     }
   ],
   "channels": {
