@@ -18,6 +18,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from dart import cli, sources  # noqa: E402
+from dart.core import writer  # noqa: E402
 from dart.core.assets import dashboard  # noqa: E402
 from dart.core.model import Asset, ConvertResult, SourceInfo  # noqa: E402
 from dart.sources.base import Source  # noqa: E402
@@ -217,12 +218,42 @@ class PerSourceOutputTest(unittest.TestCase):
 
     # ---- a run that dies partway
 
-    def test_failed_first_run_can_be_rerun(self):
+    def crash_while_publishing(self, out):
+        """Convert into `out`, dying as the finished report is moved into place (after the YAML)."""
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if writer.STAGING_PREFIX in str(src) and str(dst) == os.path.join(out, "migration-report.json"):
+                raise KeyboardInterrupt
+            return real_replace(src, dst)
+
+        with mock.patch("dart.core.writer.os.replace", side_effect=replace):
+            with self.assertRaises(KeyboardInterrupt):
+                self.datadog(out)
+
+    def test_failed_first_run_leaves_nothing_and_can_be_rerun(self):
         out = os.path.join(self.tmp, "out")
         with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 self.datadog(out)
-        self.assertTrue(os.listdir(os.path.join(out, "dashboards")))   # it did get partway
+        self.assertFalse(os.path.exists(out))   # built in staging; nothing was published (#41)
+        self.datadog(out)
+        self.assertEqual(tree(out), tree(GOLDEN))
+
+    def test_failed_reconvert_leaves_previous_output_untouched(self):
+        out = os.path.join(self.tmp, "out")
+        self.datadog(out)
+        before = tree(out)
+        with mock.patch("dart.core.report.write", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.datadog(out)
+        self.assertEqual(tree(out), before)
+
+    def test_crash_while_publishing_is_flagged_and_can_be_rerun(self):
+        out = os.path.join(self.tmp, "out")
+        self.crash_while_publishing(out)
+        with open(os.path.join(out, "migration-report.json")) as f:
+            self.assertEqual(json.load(f), {"source": "datadog", "pending": True})
         self.datadog(out)
         self.assertEqual(tree(out), tree(GOLDEN))
 
@@ -230,32 +261,13 @@ class PerSourceOutputTest(unittest.TestCase):
         out = os.path.join(self.tmp, "out")
         with self.assertRaises(KeyError):   # --validate without DASH0_API_URL
             self.datadog(out, "--validate")
+        self.assertFalse(os.path.exists(out))
         self.datadog(out)
         self.assertEqual(tree(out), tree(GOLDEN))
 
-    def test_interrupted_final_report_can_be_rerun(self):
-        out = os.path.join(self.tmp, "out")
-        real_dump = json.dump
-
-        def dump(doc, f, **kw):   # the full report dies half-written; the claim is written normally
-            if "dashboards" not in doc:
-                return real_dump(doc, f, **kw)
-            f.write('{"source": "dat')
-            raise KeyboardInterrupt
-
-        with mock.patch("dart.core.report.json.dump", side_effect=dump):
-            with self.assertRaises(KeyboardInterrupt):
-                self.datadog(out)
-        with open(os.path.join(out, "migration-report.json")) as f:
-            self.assertEqual(json.load(f), {"source": "datadog", "pending": True})
-        self.datadog(out)
-        self.assertEqual(tree(out), tree(GOLDEN))   # the re-run's own temp file replaced the stale one
-
     def test_unfinished_output_still_refuses_another_source(self):
         out = os.path.join(self.tmp, "out")
-        with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.datadog(out)
+        self.crash_while_publishing(out)
         before = tree(out)
         self.assertRefused(lambda: self.fake_convert(out), "`datadog`", "`fake`")
         self.assertEqual(tree(out), before)
@@ -278,9 +290,7 @@ class PerSourceOutputTest(unittest.TestCase):
         out = os.path.join(self.tmp, "out")
         with mock.patch.object(sources.SOURCES["datadog"], "compare") as cmp:
             self.assertRefused(lambda: self.run_cli("compare", "datadog", "--out", out), "migration-report.json")
-            with mock.patch("dart.core.terraform.write", side_effect=KeyboardInterrupt):
-                with self.assertRaises(KeyboardInterrupt):
-                    self.datadog(out)
+            self.crash_while_publishing(out)
             self.assertRefused(lambda: self.run_cli("compare", "datadog", "--out", out), "did not finish")
         cmp.assert_not_called()
 

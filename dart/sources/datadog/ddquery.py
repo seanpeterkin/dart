@@ -14,6 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_LATENCY_METRIC
 from ...core.promql import quote, wildcard_regex
 from .mapping import Mapping
 
@@ -582,7 +583,7 @@ def _translate_host(mq, agg, mods, hm, ctx):
 
 
 def _translate_apm(mq, agg, mods, ctx):
-    """trace.<op>.hits / .errors / trace.<op> (latency distribution) -> dash0.spans / dash0.spans.red"""
+    """trace.<op>.hits / .errors / trace.<op> (latency distribution) -> SPAN_COUNT_METRIC / SPAN_LATENCY_METRIC"""
     m = re.match(r"^trace\.(.+?)(\.(hits|errors|duration|apdex|hits\.by_http_status|errors\.by_http_status))?$", mq.metric)
     op, suffix = m.group(1), (m.group(3) or "")
     kind_filter = ctx.mapping.apm_span_kind(op)
@@ -592,7 +593,7 @@ def _translate_apm(mq, agg, mods, ctx):
     if suffix in ("hits", "errors", "hits.by_http_status", "errors.by_http_status"):
         if suffix.startswith("errors"):
             extra.append('otel_span_status_code="ERROR"')
-        sel = selector("dash0.spans", mq.filters, ctx, "apm", extra)
+        sel = selector(SPAN_COUNT_METRIC, mq.filters, ctx, "apm", extra)
         fn = "rate" if "as_rate" in mods else "increase"
         sp = SPACE.get(agg, "sum")
         return PQ(f"{sp}{_by(groups)} ({fn}({_rng(sel, w, ctx)}))", groups)
@@ -600,7 +601,7 @@ def _translate_apm(mq, agg, mods, ctx):
         if suffix == "duration":
             ctx.approx("`trace.*.duration` (total time) approximated as average span duration")
             agg = "avg"
-        sel = selector("dash0.spans.red", mq.filters, ctx, "apm", extra)
+        sel = selector(SPAN_LATENCY_METRIC, mq.filters, ctx, "apm", extra)
         inner = f"sum{_by(groups)} (rate({_rng(sel, w, ctx)}))"
         if agg.startswith("p"):
             return PQ(f"histogram_quantile({float(agg[1:]) / 100:g}, {inner})", groups)

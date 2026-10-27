@@ -2,6 +2,7 @@
 import re
 
 from ...core import assets
+from ...core.eventquery import SPAN_COUNT_METRIC
 from ...core.promql import to_label, with_threshold
 from . import ddquery as dq
 from .logs import logs_selector
@@ -194,5 +195,5 @@ def _unsupported_reason(t):
         "event-v2 alert": "Datadog events: send them as OTel logs and alert on dash0.logs",
         "process alert": "process checks: use hostmetrics process scraper metrics",
         "rum alert": "RUM monitors need the Dash0 Web SDK data",
-        "trace-analytics alert": "span-based monitor: rewrite on dash0.spans",
+        "trace-analytics alert": f"span-based monitor: rewrite on {SPAN_COUNT_METRIC}",
     }.get(t, f"monitor type `{t}` is not supported by the converter")

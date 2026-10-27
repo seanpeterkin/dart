@@ -1,20 +1,36 @@
 """Datadog source: dashboards, monitors and HTTP synthetic tests.
 
 Credentials: DD_SITE, DD_API_KEY, DD_APP_KEY (read-only scopes are enough).
+
+Bundle: dashboards/<id>.json, monitors.json, metric-types.json, synthetics/<public_id>.json,
+.dart-datadog-bundle (ownership marker), .gitignore (the bundle holds secrets) and export.json:
+{"version": 1, "source": "datadog", "filters": {...}}, written last. Export takes a lock in <out>,
+fetches everything, stages it in <out>/.dart-datadog-staging-*, then publishes (see core.bundle).
+Run-time state (monitor states, modification times) is stripped, so an unchanged configuration
+exports byte-identical. Bundles from before export.json existed still convert.
 """
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 
+from ...core import bundle as core_bundle
+from ...core.bundle import EXPORT_FILE, EXPORT_VERSION
 from ...core.model import Asset, ConvertResult, SourceInfo
 from ...core.report import JSON_NAME
 from ..base import Source
-from ..sentry import EXPORT_FILE, LOCK_FILE as SENTRY_LOCK, MARKER as SENTRY_MARKER, \
-    STAGING_PREFIX as SENTRY_STAGING
 
 SOURCE_KEY = "datadog"
 BUNDLE_PATHS = ("dashboards", "monitors.json", "metric-types.json", "synthetics")   # what export writes
+MARKER = core_bundle.marker(SOURCE_KEY)
+STAGING_PREFIX = core_bundle.staging_prefix(SOURCE_KEY)
+LIST_DIRS = ("dashboards", "synthetics")
+# run-time state, not configuration: top-level keys dropped from exported dashboards, monitors and tests
+VOLATILE = frozenset({"created", "created_at", "matching_downtimes", "modified", "modified_at", "overall_state",
+                      "overall_state_modified", "state"})
+GITIGNORE = "# Raw Datadog definitions, secrets included (synthetic test headers, passwords). Never commit.\n*\n"
 
 
 def _load_json(path, default=None):
@@ -24,46 +40,39 @@ def _load_json(path, default=None):
         return json.load(f)
 
 
-def _write_json(path, data, **kw):
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2, **kw)
-
-
-def _read_source(path):
-    """The `source` an export.json names; None when it names none or cannot be parsed."""
-    try:
-        with open(path) as f:
-            doc = json.load(f)
-    except (OSError, ValueError):   # a directory, a dangling symlink or unreadable: names no source
-        return None
-    return doc.get("source") if isinstance(doc, dict) else None
+def _strip(doc):
+    return {k: v for k, v in doc.items() if k not in VOLATILE} if isinstance(doc, dict) else doc
 
 
 def _check_out(out):
-    """Refuse an `out` holding another source's bundle or symlinks at bundle paths, before any fetch or write.
-
-    The Sentry marker is checked on its own: it outlives an interrupted Sentry export, whose export.json
-    is written last. A running Sentry export holds only its lock and staging directory until it publishes.
-    Any export.json must name this source.
-    """
-    if os.path.lexists(os.path.join(out, SENTRY_MARKER)):
-        raise ValueError(f"{out} holds a 'sentry' bundle ({SENTRY_MARKER}); refusing to overwrite another "
-                         "export (use another --out)")
-    sentry_run = [n for n in (sorted(os.listdir(out)) if os.path.isdir(out) else [])
-                  if n == SENTRY_LOCK or n.startswith(SENTRY_STAGING)]
-    if sentry_run:
-        raise ValueError(f"{out} holds {', '.join(sentry_run)} from a Sentry export (running, or interrupted); "
+    """Refuse an `out` holding another source's bundle (or a running export of it), or symlinks at bundle
+    paths, before any fetch or write."""
+    found = core_bundle.foreign_owner(out, SOURCE_KEY)
+    if found and found[1] == EXPORT_FILE:
+        raise ValueError(f"{os.path.join(out, EXPORT_FILE)} is from source {found[0]!r}, not {SOURCE_KEY!r}; "
+                         "refusing to overwrite another export (use another --out)")
+    if found:
+        raise ValueError(f"{out} holds {found[1]} from a {found[0]!r} export (finished, running or interrupted); "
                          "refusing to write a Datadog bundle there (use another --out)")
     links = [n for n in BUNDLE_PATHS if os.path.islink(os.path.join(out, n))]
+    for d in LIST_DIRS:
+        sub = os.path.join(out, d)
+        if os.path.isdir(sub) and not os.path.islink(sub):
+            links += [f"{d}/{n}" for n in sorted(os.listdir(sub))
+                      if n.endswith(".json") and os.path.islink(os.path.join(sub, n))]
     if links:
         raise ValueError(f"{out}: {', '.join(links)} is a symlink; an export only replaces files it wrote, "
                          "refusing (use another --out)")
-    path = os.path.join(out, EXPORT_FILE)
-    if os.path.lexists(path):
-        source = _read_source(path)
-        if source != SOURCE_KEY:
-            raise ValueError(f"{path} is from source {source!r}, not {SOURCE_KEY!r}; refusing to overwrite "
-                             "another export (use another --out)")
+
+
+_SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _check_ids(kind, ids):
+    """Ids become file names; refuse anything that could leave the bundle directory."""
+    bad = sorted(str(i) for i in ids if not _SAFE_ID.match(str(i)))
+    if bad:
+        raise ValueError(f"unexpected Datadog {kind} id(s) {bad}; nothing was written")
 
 
 def _monitor_order(mon):
@@ -71,10 +80,64 @@ def _monitor_order(mon):
     return (0, int(mid), "") if isinstance(mid, int) or str(mid).isdigit() else (1, 0, str(mid))
 
 
-def _reset_dir(path):
-    os.makedirs(path, exist_ok=True)
-    for f in os.listdir(path):
-        os.remove(os.path.join(path, f))
+def _filters(args):
+    """What limited this export ({} = everything the keys can read)."""
+    f = {"dashboard_filter": sorted(args.dashboard_filter or []),
+         "dashboard_id": sorted({i.strip() for v in args.dashboard_id or [] for i in v.split(",") if i.strip()}),
+         "monitor_tags": args.monitor_tags, "synthetic_filter": sorted(args.synthetic_filter or []),
+         "synthetic_tags": args.synthetic_tags, "no_dashboards": args.no_dashboards,
+         "no_monitors": args.no_monitors, "no_synthetics": args.no_synthetics}
+    return {k: v for k, v in f.items() if v}
+
+
+def _remove_file(path):
+    if os.path.isfile(path) and not os.path.islink(path):
+        os.remove(path)
+
+
+def _publish(files, stage, out):
+    """Move the staged bundle into `out`. export.json is deleted first and written last, so a bundle
+    whose publish was interrupted reads as incomplete."""
+    _remove_file(os.path.join(out, EXPORT_FILE))
+    for name in (MARKER, ".gitignore"):
+        os.replace(os.path.join(stage, name), os.path.join(out, name))
+    for d in LIST_DIRS:
+        os.makedirs(os.path.join(out, d), exist_ok=True)
+    for rel in sorted(files):
+        if rel != EXPORT_FILE:
+            os.replace(os.path.join(stage, rel), os.path.join(out, rel))
+    for d in LIST_DIRS:   # files of ours this export no longer produces; anything else is left alone
+        sub = os.path.join(out, d)
+        for name in os.listdir(sub):
+            if name.endswith(".json") and f"{d}/{name}" not in files:
+                _remove_file(os.path.join(sub, name))
+        core_bundle.fsync_dir(sub)
+    core_bundle.fsync_dir(out)
+    os.replace(os.path.join(stage, EXPORT_FILE), os.path.join(out, EXPORT_FILE))
+    core_bundle.fsync_dir(out)
+
+
+def _stage_and_publish(files, out):
+    stage = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=out)
+    publishing = False
+    try:
+        for d in LIST_DIRS:
+            os.mkdir(os.path.join(stage, d))
+        for rel, data in files.items():
+            core_bundle.write_json(os.path.join(stage, rel), data)
+        with open(os.path.join(stage, MARKER), "w") as f:
+            f.write(f"{SOURCE_KEY}\n")
+        with open(os.path.join(stage, ".gitignore"), "w") as f:
+            f.write(GITIGNORE)
+        publishing = True
+        _publish(files, stage, out)
+    except BaseException:
+        if publishing:
+            print(f"  error: export interrupted while publishing; {out} is INCOMPLETE ({EXPORT_FILE} is absent). "
+                  "Run export again.", file=sys.stderr)
+        raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 class DatadogSource(Source):
@@ -100,13 +163,23 @@ class DatadogSource(Source):
 
     # ------------------------------------------------------------------ export
     def export(self, args, out):
-        _check_out(out)
-        from .client import Datadog
-        dd = Datadog()
+        """Fetch everything, stage it inside `out`, then publish; see the module docstring."""
+        created = not os.path.lexists(out)
         os.makedirs(out, exist_ok=True)
-        with open(os.path.join(out, ".gitignore"), "w") as f:
-            f.write("# Raw Datadog definitions, secrets included (synthetic test headers, passwords). Never commit.\n*\n")
-        _reset_dir(os.path.join(out, "dashboards"))
+        lock = core_bundle.acquire_lock(out, SOURCE_KEY)
+        try:
+            _check_out(out)
+            from .client import Datadog
+            files = self._fetch(Datadog(), args)   # {relative path: data}; nothing in `out` touched yet
+            core_bundle.clean_stale_staging(out, SOURCE_KEY)
+            _stage_and_publish(files, out)
+        finally:
+            os.remove(lock)
+            if created and not os.listdir(out):
+                os.rmdir(out)   # a failed first export leaves nothing behind
+
+    def _fetch(self, dd, args):
+        files = {}
         summaries = [] if args.no_dashboards else dd.dashboards()
         filters = [f.lower() for f in args.dashboard_filter or []]
         ids = [i.strip() for v in args.dashboard_id or [] for i in v.split(",") if i.strip()]
@@ -116,14 +189,16 @@ class DatadogSource(Source):
                          if d["id"] in ids or any(f in d["title"].lower() for f in filters)]
             for i in sorted(set(ids) - {d["id"] for d in summaries}):
                 print(f"  warning: dashboard id {i} not found in Datadog", file=sys.stderr)
+        _check_ids("dashboard", [s["id"] for s in summaries])
         queries = []
-        for s in summaries:
-            d = dd.dashboard(s["id"])
-            _write_json(os.path.join(out, "dashboards", f"{s['id']}.json"), d)
+        for s in sorted(summaries, key=lambda x: str(x["id"])):
+            d = _strip(dd.dashboard(s["id"]))
+            files[f"dashboards/{s['id']}.json"] = d
             queries.append(json.dumps(d))
             print(f"  dashboard {s['id']}  {s['title']}")
-        mons = [] if args.no_monitors else dd.monitors(args.monitor_tags)
-        _write_json(os.path.join(out, "monitors.json"), mons)
+        mons = [] if args.no_monitors else sorted((_strip(m) for m in dd.monitors(args.monitor_tags)),
+                                                  key=_monitor_order)
+        files["monitors.json"] = mons
         print(f"  {len(mons)} monitors")
         queries += [m.get("query", "") for m in mons]
 
@@ -136,15 +211,15 @@ class DatadogSource(Source):
             meta = dd.metric_metadata(n)
             if meta.get("type"):
                 types[n] = meta["type"]
-        _write_json(os.path.join(out, "metric-types.json"), types, sort_keys=True)
+        files["metric-types.json"] = types
         print(f"  metadata for {len(types)}/{len(names)} metrics")
-        self._export_synthetics(dd, args, out)
+        files.update(self._fetch_synthetics(dd, args))
+        files[EXPORT_FILE] = {"version": EXPORT_VERSION, "source": SOURCE_KEY, "filters": _filters(args)}
+        return files
 
-    def _export_synthetics(self, dd, args, out):
-        sdir = os.path.join(out, "synthetics")
-        _reset_dir(sdir)
+    def _fetch_synthetics(self, dd, args):
         if args.no_synthetics:
-            return
+            return {}
         tests = dd.synthetic_tests()
         filters = [f.lower() for f in args.synthetic_filter or []]
         tags = [t.strip() for t in (args.synthetic_tags or "").split(",") if t.strip()]
@@ -152,11 +227,14 @@ class DatadogSource(Source):
             tests = [t for t in tests if any(f in t["name"].lower() for f in filters)]
         if tags:
             tests = [t for t in tests if set(tags) <= set(t.get("tags") or [])]
-        for t in tests:
+        _check_ids("synthetic test", [t["public_id"] for t in tests])
+        files = {}
+        for t in sorted(tests, key=lambda x: x["public_id"]):
             full = dd.synthetic_test(t) if t.get("type") in ("api", "browser") else t
-            _write_json(os.path.join(sdir, f"{t['public_id']}.json"), full)
+            files[f"synthetics/{t['public_id']}.json"] = _strip(full)
             print(f"  synthetic {t['public_id']}  {t.get('type')}/{t.get('subtype', '-')}  {t['name']}")
         print(f"  {len(tests)} synthetic tests")
+        return files
 
     # ----------------------------------------------------------------- convert
     def convert(self, args, bundle):

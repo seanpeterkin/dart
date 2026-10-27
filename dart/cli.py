@@ -23,7 +23,7 @@ import os
 import sys
 
 from . import sources
-from .core import writer
+from .core import bundle, writer
 from .core.model import SourceError
 from .env import load_env
 
@@ -32,7 +32,25 @@ def cmd_export(source, args):
     source.export(args, args.out)
 
 
+def check_bundle(path, source):
+    """Refuse a bundle that is missing, another source's, or left incomplete by an interrupted export."""
+    key = source.info.key
+    if not os.path.isdir(path):
+        raise SourceError(f"no bundle at {path}; run `dart export {key} --out {path}` first (or pass --bundle)")
+    found = bundle.foreign_owner(path, key)
+    if found:
+        owner, evidence = found
+        what = "names no source" if owner is None else f"is a `{owner}` bundle"
+        raise SourceError(f"{path} {what} ({evidence}), not a `{key}` bundle; convert it with the source that "
+                          "exported it, or pass the right --bundle")
+    if os.path.lexists(os.path.join(path, bundle.marker(key))) and \
+            not os.path.lexists(os.path.join(path, bundle.EXPORT_FILE)):
+        raise SourceError(f"{path} is an incomplete `{key}` bundle (no {bundle.EXPORT_FILE}; an export was "
+                          f"interrupted); run `dart export {key} --out {path}` again")
+
+
 def cmd_convert(source, args):
+    check_bundle(args.bundle, source)
     result = source.convert(args, args.bundle)
     writer.write(result, source.info, args.out, dataset=args.dataset, run_validation=args.validate)
 

@@ -1,28 +1,54 @@
 """Datadog API client."""
 import os
+import sys
 import time
 
 import requests
 
 from ...core.model import SourceError
 
+BACKOFF = (1, 2, 4, 8)              # seconds between the 5 attempts
+RETRY_STATUS = (500, 502, 503, 504)
+MAX_RATE_LIMIT_SLEEP = 300          # a longer X-RateLimit-Reset wait is distrusted: back off instead
+
 
 class Datadog:
-    def __init__(self, site=None, api_key=None, app_key=None):
+    def __init__(self, site=None, api_key=None, app_key=None, session=None, sleep=time.sleep):
         site = site or os.environ.get("DD_SITE", "datadoghq.com")
         self.base = f"https://api.{site}"
         self.h = {"DD-API-KEY": api_key or os.environ["DD_API_KEY"],
                   "DD-APPLICATION-KEY": app_key or os.environ["DD_APP_KEY"]}
+        self.session = session or requests.Session()
+        self.sleep = sleep
 
     def _get(self, path, **params):
-        for attempt in range(5):
-            r = requests.get(self.base + path, headers=self.h, params=params, timeout=60)
-            if r.status_code == 429:
-                time.sleep(int(r.headers.get("X-RateLimit-Reset", "5")) + 1)
-                continue
-            r.raise_for_status()
-            return r.json()
-        r.raise_for_status()
+        """GET with bounded retries: 429 waits for X-RateLimit-Reset (capped), 5xx backs off exponentially."""
+        for attempt in range(len(BACKOFF) + 1):
+            r = self.session.get(self.base + path, headers=self.h, params=params, timeout=60)
+            if r.status_code != 429 and r.status_code not in RETRY_STATUS:
+                r.raise_for_status()
+                return r.json()
+            if attempt == len(BACKOFF):
+                break
+            delay = self._delay(r, attempt)
+            what = "rate limited" if r.status_code == 429 else f"Datadog {r.status_code}"
+            print(f"  {what}, sleeping {delay}s", file=sys.stderr)
+            self.sleep(delay)
+        raise requests.HTTPError(f"Datadog {r.status_code} on {path} after {attempt + 1} attempts", response=r)
+
+    @staticmethod
+    def _delay(r, attempt):
+        """Seconds until X-RateLimit-Reset (429 only, at most the cap), else exponential backoff."""
+        reset = r.headers.get("X-RateLimit-Reset") if r.status_code == 429 else None
+        try:
+            delay = max(1, int(reset) + 1)
+        except (TypeError, ValueError):
+            return BACKOFF[attempt]
+        if delay > MAX_RATE_LIMIT_SLEEP:
+            print(f"  warning: X-RateLimit-Reset is {delay}s away (over {MAX_RATE_LIMIT_SLEEP}s), not trusted; "
+                  "backing off instead", file=sys.stderr)
+            return BACKOFF[attempt]
+        return delay
 
     def dashboards(self):
         out, start = [], 0

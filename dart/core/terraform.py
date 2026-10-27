@@ -15,6 +15,8 @@ import json
 import os
 import re
 
+from .model import channel_display
+
 PROVIDER_VERSION = "~> 1.6"
 
 
@@ -38,7 +40,7 @@ def write(out_dir, source, dashboards, rules, channels, dataset, synthetics=()):
     dashboards: [(key, filename)]
     rules:      [(key, filename, [channel_keys])]
     synthetics: [(key, filename, [channel_keys], {"basic_auth": bool, "live": bool})]
-    channels:   {channel_key: {"type", "target", "handle"}}
+    channels:   {channel_key: {"type", "target", "id" or "handle", optional "display"}}
     """
     tf = os.path.join(out_dir, "terraform")
     os.makedirs(tf, exist_ok=True)
@@ -70,7 +72,7 @@ provider "dash0" {
 
 variable "notification_secrets" {{
   description = <<-EOT
-    Secrets for the notification channels found in {source.display} alert messages,
+    Secrets for the notification channels found in {source.display} {source.channels_from},
     keyed by channel key (see notification_channels.tf). Slack: webhook URL,
     PagerDuty: integration key, Opsgenie: API key, webhook/Teams: URL.
     Channels without a secret are skipped, so `plan` works before you have them.
@@ -148,9 +150,9 @@ variable "synthetic_check_headers" {{
 ''']
     _w(tf, "check_rules.tf", "\n".join(lines))
 
-    lines = ["locals {", f"  # Found in {source.display} alert messages.",
+    lines = ["locals {", f"  # Found in {source.display} {source.channels_from}.",
              "  notification_channels = {"]
-    lines += _map_lines([(hcl_key(key), f"{{ type = {_hcl_str(c['type'])}, name = {_hcl_str(c['handle'].lstrip('@'))}, "
+    lines += _map_lines([(hcl_key(key), f"{{ type = {_hcl_str(c['type'])}, name = {_hcl_str(channel_display(c).lstrip('@'))}, "
                                          f"target = {_hcl_str(c['target'])} }}")
                          for key, c in sorted(channels.items())])
     lines += ["  }", "}", "", '''locals {
@@ -267,7 +269,7 @@ output "synthetic_check_urls" {
     ex = ["# Copy to terraform.tfvars and fill in. Never commit real secrets.", "notification_secrets = {"]
     for key, c in sorted(channels.items()):
         if c["type"] != "email_v2":
-            ex.append(f'  # {hcl_key(key)} = "..."   # {c["type"]} for {c["handle"]}')
+            ex.append(f'  # {hcl_key(key)} = "..."   # {c["type"]} for {channel_display(c)}')
     ex.append("}")
     auth = [hcl_key(k) for k, _, _, *x in synthetics if x and x[0].get("basic_auth")]
     if auth:

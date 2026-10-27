@@ -50,13 +50,17 @@ The tool has two halves: a **source** reads one tool's assets, and a shared **wr
 | `dart/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog` today |
 | `dart/core/assets.py` | Builders for Dash0 dashboards, check rules and synthetic checks, including Dash0's rules (folder paths, evaluation intervals, rules created disabled when they need review) |
 | `dart/core/logs.py`, `core/promql.py` | Log filters and PromQL escaping shared by every source |
-| `dart/core/writer.py` | Writes YAML with unique names, the Terraform module and the migration report, and runs `--validate` |
+| `dart/core/bundle.py` | Bundle rules shared by every export: `export.json`, ownership markers, the export lock, deterministic JSON |
+| `dart/core/model.py` | The source/writer contract: `Asset`, `ConvertResult`, the report-entry schema (`check_result`) |
+| `dart/core/writer.py` | Checks the contract, builds YAML with unique names, the Terraform module and the migration report in a staging directory, runs `--validate`, then publishes |
 | `dart/cli.py` | `migrate`, `export`, `convert`, `compare`, each followed by the source |
 
 ### Adding a source
 
 1. Create `dart/sources/<name>/__init__.py` with a `Source` subclass (see `sources/base.py`) and `SOURCE = YourSource()`.
 2. Implement `export` (download into a bundle directory) and `convert` (read the bundle, return a `ConvertResult` of Dash0 documents built with `core.assets`). `compare` is optional.
+   - Export writes JSON with `core.bundle.write_json`, takes `core.bundle.acquire_lock`, refuses a directory where `core.bundle.foreign_owner` names another source, keeps `core.bundle.marker(<name>)` in the bundle, and writes `export.json` (`{"version": 1, "source": "<name>", ...}`) last.
+   - Each report entry follows `core.model.check_result`; a channel is `{"id", "display", "type", "target"}`. Set `SourceInfo.channels_from` to where channels are found (for example `alert workflows`).
 3. Register it in `dart/sources/__init__.py`. The CLI picks it up as `migrate <name>`, `export <name>` and so on.
 4. Add fixtures under `tests/fixtures/<name>/` and a golden test like `tests/test_golden.py`.
 

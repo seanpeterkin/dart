@@ -1,15 +1,21 @@
 """Write a source's ConvertResult as Dash0 YAML, Terraform and a migration report."""
 import json
 import os
+import shutil
+import sys
+import tempfile
 
 import yaml
 
 from . import report, terraform, validate as validation
 from .assets import slug
+from .model import channel_display, channel_id, check_result
 
 KINDS = (("dashboards", "dashboard"), ("check-rules", "alert"), ("synthetic-checks", "synthetic"))
 MARKER = report.JSON_NAME   # its `source` field records which source wrote the directory
-PENDING = "pending"         # only in the marker write() puts down first; the full report drops it
+PENDING = "pending"         # only in the marker publishing puts down first; the full report drops it
+STAGING_PREFIX = ".dart-convert-staging-"
+REPORT_MD = "migration-report.md"
 
 
 def default_out(key):
@@ -86,6 +92,7 @@ terraform/*.auto.tfvars
 terraform/.terraform/
 terraform/*.tfstate
 terraform/*.tfstate.*
+.dart-convert-staging-*/
 """
 
 
@@ -119,9 +126,9 @@ def _unique(base, used, ident, shared):
 
 
 def _channel_keys(result):
-    """{handle: Terraform key}. Keys come from the sorted handles, and two handles that fold to the same
-    key (`@slack-ops.alerts`, `@slack-ops-alerts`) get `_2`, `_3`, ... instead of overwriting each other."""
-    handles = sorted({c["handle"] for kind in (result.check_rules, result.synthetic_checks)
+    """{channel id: Terraform key}. Keys come from the sorted ids, and two ids that fold to the same key
+    (`@slack-ops_alerts`, `@slack-ops-alerts`) get `_2`, `_3`, ... instead of overwriting each other."""
+    handles = sorted({channel_id(c) for kind in (result.check_rules, result.synthetic_checks)
                       for a in kind for c in a.channels})
     keys, used = {}, set()
     for h in handles:
@@ -144,7 +151,7 @@ def _write_kind(assets, out, subdir, label, channels, channel_keys):
         entry.setdefault("notes", [])
         ch_keys = []
         for c in a.channels:
-            k = channel_keys[c["handle"]]
+            k = channel_keys[channel_id(c)]
             channels[k] = c
             ch_keys.append(k)
         if subdir != "dashboards":
@@ -173,18 +180,43 @@ def _write_kind(assets, out, subdir, label, channels, channel_keys):
 
 
 def write(result, source, out, dataset=None, run_validation=False):
-    check_target(out, source)
-    _claim(out, source)
-    for sub, _ in KINDS:
-        os.makedirs(os.path.join(out, sub), exist_ok=True)
-        for f in os.listdir(os.path.join(out, sub)):
-            if f.endswith(".yaml"):
-                os.remove(os.path.join(out, sub, f))
+    """Convert output in `out`, replaced whole or not at all.
 
+    Everything (YAML, Terraform, validation, report) is built in a staging directory inside `out` first,
+    so a failure there leaves the previous output untouched. Publishing then moves the files into place
+    under a pending marker: a run that dies while publishing is flagged and can simply be re-run."""
+    check_target(out, source)
+    check_result(result)
+    created = not os.path.lexists(out)
+    os.makedirs(out, exist_ok=True)
+    for name in os.listdir(out):
+        if name.startswith(STAGING_PREFIX):
+            print(f"  note: removing {os.path.join(out, name)} left by an interrupted convert", file=sys.stderr)
+            shutil.rmtree(os.path.join(out, name))
+    stage = tempfile.mkdtemp(prefix=STAGING_PREFIX, dir=out)
+    try:
+        counts = _build(result, source, stage, dataset, run_validation)
+        _publish(stage, out, source)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+        if created and not os.listdir(out):
+            os.rmdir(out)   # a failed first convert leaves nothing behind
+    wc, mc, sc = counts
+    print(f"\nWidgets:    {wc['translated']} translated, {wc['approximated']} approximated, {wc['manual']} need review")
+    print(f"Alerts:     {mc['translated']} translated, {mc['approximated']} approximated, {mc['manual']} need review")
+    print(f"Synthetics: {sc['translated']} translated, {sc['approximated']} approximated, {sc['manual']} need review, "
+          f"{sc['skipped']} skipped")
+    print(f"Report:     {os.path.join(out, REPORT_MD)}")
+    print(f"Terraform:  cd {os.path.join(out, 'terraform')} && terraform init && terraform plan")
+
+
+def _build(result, source, stage, dataset, run_validation):
+    for sub, _ in KINDS:
+        os.makedirs(os.path.join(stage, sub))
     channels, keys = {}, _channel_keys(result)
-    dash_reports, tf_dash, _ = _write_kind(result.dashboards, out, "dashboards", "dashboard", channels, keys)
-    rule_reports, tf_rules, _ = _write_kind(result.check_rules, out, "check-rules", "alert", channels, keys)
-    syn_reports, tf_syn, syn_docs = _write_kind(result.synthetic_checks, out, "synthetic-checks", "synthetic",
+    dash_reports, tf_dash, _ = _write_kind(result.dashboards, stage, "dashboards", "dashboard", channels, keys)
+    rule_reports, tf_rules, _ = _write_kind(result.check_rules, stage, "check-rules", "alert", channels, keys)
+    syn_reports, tf_syn, syn_docs = _write_kind(result.synthetic_checks, stage, "synthetic-checks", "synthetic",
                                                 channels, keys)
     for m in result.messages:
         print(f"  {m}")
@@ -194,13 +226,25 @@ def write(result, source, out, dataset=None, run_validation=False):
         results = validation.queries(dash_reports, rule_reports)
         validation.synthetic_checks(syn_reports, syn_docs)
 
-    tfdir = terraform.write(out, source, tf_dash, tf_rules, channels,
-                            dataset or os.environ.get("DASH0_DATASET"), tf_syn)
-    wc, mc = report.write(out, source, dash_reports, rule_reports, channels, results, syn_reports)
+    terraform.write(stage, source, tf_dash, tf_rules, channels, dataset or os.environ.get("DASH0_DATASET"), tf_syn)
+    wc, mc = report.write(stage, source, dash_reports, rule_reports, channels, results, syn_reports)
     sc = {k: sum(1 for e in syn_reports if e["status"] == k) for k in ("translated", "approximated", "manual", "skipped")}
-    print(f"\nWidgets:    {wc['translated']} translated, {wc['approximated']} approximated, {wc['manual']} need review")
-    print(f"Alerts:     {mc['translated']} translated, {mc['approximated']} approximated, {mc['manual']} need review")
-    print(f"Synthetics: {sc['translated']} translated, {sc['approximated']} approximated, {sc['manual']} need review, "
-          f"{sc['skipped']} skipped")
-    print(f"Report:     {os.path.join(out, 'migration-report.md')}")
-    print(f"Terraform:  cd {tfdir} && terraform init && terraform plan")
+    return wc, mc, sc
+
+
+def _publish(stage, out, source):
+    """Move the staged output into `out`. Generated YAML that is no longer produced is removed; other
+    files (the user's backend.tf, tfvars, state, notes) are left alone. The report is written last."""
+    _claim(out, source)
+    for sub in [s for s, _ in KINDS] + ["terraform"]:
+        src, dst = os.path.join(stage, sub), os.path.join(out, sub)
+        os.makedirs(dst, exist_ok=True)
+        new = set(os.listdir(src))
+        for name in sorted(new):
+            os.replace(os.path.join(src, name), os.path.join(dst, name))
+        if sub != "terraform":
+            for name in os.listdir(dst):
+                if name.endswith(".yaml") and name not in new:
+                    os.remove(os.path.join(dst, name))
+    os.replace(os.path.join(stage, REPORT_MD), os.path.join(out, REPORT_MD))
+    os.replace(os.path.join(stage, report.JSON_NAME), os.path.join(out, report.JSON_NAME))

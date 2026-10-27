@@ -3,6 +3,8 @@ import json
 import os
 from collections import Counter
 
+from .model import channel_display
+
 JSON_NAME = "migration-report.json"
 ICON = {"translated": "✅", "approximated": "🟡", "manual": "🔴", "skipped": "⏭️"}
 
@@ -47,10 +49,10 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
     if channels:
         L += [f"| {source.display} handle | Dash0 channel type | Terraform key |", "|---|---|---|"]
         for k, c in sorted(channels.items()):
-            L.append(f"| `{c['handle']}` | {c['type']} | `{k}` |")
+            L.append(f"| `{channel_display(c)}` | {c['type']} | `{k}` |")
         L += ["", "Set the secrets in `terraform/terraform.tfvars` (see the `.example`).", ""]
     else:
-        L += ["None found in alert messages.", ""]
+        L += [f"None found in {source.channels_from}.", ""]
 
     L += ["## Alerts → check rules", ""]
     for m in rule_reports:
