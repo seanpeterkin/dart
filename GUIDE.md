@@ -74,7 +74,7 @@ Keep `.env` out of version control. The generated output, by contrast, is meant 
 
 ## Step 1: Export from Datadog
 
-`export` saves a self-contained bundle: one JSON file per dashboard, all matching monitors, and the Datadog type (count, gauge, distribution) of every metric they reference. The type decides how each query is translated, so always convert from a fresh export.
+`export` saves a self-contained bundle: one JSON file per dashboard, all matching monitors, and the Datadog type (count, gauge, distribution) of every metric they reference. Its `export.json`, written last, names the source and the filters used; `convert` refuses a bundle from another source, and one whose export was interrupted (it has no `export.json`). An unchanged Datadog configuration exports byte-identical, so a bundle can be diffed between runs. The type decides how each query is translated, so always convert from a fresh export.
 
 ```bash
 ./dart.sh export datadog --out datadog-export \

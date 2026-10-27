@@ -23,25 +23,25 @@ directory itself is never moved, replaced or chmod-ed.
 Run-time state and personal data are stripped (see _strip), so an unchanged configuration exports
 byte-identical.
 """
-import json
 import os
 import re
 import shutil
 import sys
 import tempfile
 
+from ...core import bundle as core_bundle
+from ...core.bundle import EXPORT_FILE, EXPORT_VERSION   # noqa: F401  (EXPORT_FILE is re-exported)
 from ...core.model import SourceInfo
 from ..base import Source
 
-EXPORT_VERSION = 1
 SOURCE_KEY = "sentry"
-EXPORT_FILE = "export.json"      # written last; its absence means "incomplete / unknown"
-MARKER = ".dart-sentry-bundle"   # never removed: tells an interrupted Sentry bundle from someone else's files
-LOCK_FILE = ".dart-sentry-export.lock"
+MARKER = core_bundle.marker(SOURCE_KEY)   # never removed: tells an interrupted Sentry bundle from someone else's files
+LOCK_FILE = core_bundle.lock_file(SOURCE_KEY)
 DASHBOARDS = "dashboards"
 LIST_FILES = ("detectors.json", "workflows.json", "projects.json", "members.json", "teams.json")
-FOREIGN_ENTRIES = ("monitors.json", "metric-types.json", "synthetics")   # a Datadog bundle always has these
-STAGING_PREFIX = ".dart-sentry-staging-"
+STAGING_PREFIX = core_bundle.staging_prefix(SOURCE_KEY)
+_write_json = core_bundle.write_json   # module-level, so tests can make one write fail
+_fsync_dir = core_bundle.fsync_dir
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 # Run-time state and people, not configuration: stripped at any depth from dashboards, detectors, workflows.
 VOLATILE = frozenset({
@@ -77,27 +77,6 @@ def _strip(obj, within=None):
             v = {f: v[f] for f in USER_OWNER_KEEP if f in v}
         out[k] = _strip(v, k)
     return out
-
-
-def _write_json(path, data):
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())
-
-
-def _fsync_dir(path):
-    """Best effort: make renames and deletions in `path` durable (POSIX only)."""
-    if os.name != "posix":
-        return
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 def _remove_file(path):
@@ -137,21 +116,12 @@ def _filters(args, project_ids):
     return {k: v for k, v in f.items() if v}
 
 
-def _read_source(path):
-    try:
-        with open(path) as f:
-            doc = json.load(f)
-    except ValueError:
-        return None
-    return doc.get("source") if isinstance(doc, dict) else None
-
-
 def _check_out(out):
     """Refuse an `out` this export would damage: another tool's bundle, or symlinks at bundle paths."""
-    foreign = [n for n in FOREIGN_ENTRIES if os.path.lexists(os.path.join(out, n))]
-    if foreign:
-        raise ValueError(f"{out} holds {', '.join(foreign)} from another tool's export; refusing to write a "
-                         "Sentry bundle there (use another --out)")
+    found = core_bundle.foreign_owner(out, SOURCE_KEY)
+    if found and found[1] != EXPORT_FILE:
+        raise ValueError(f"{out} holds {found[1]} from a {found[0]} export; refusing to write a Sentry bundle "
+                         "there (use another --out)")
     ddir = os.path.join(out, DASHBOARDS)
     links = [n for n in (*LIST_FILES, EXPORT_FILE, MARKER, DASHBOARDS) if os.path.islink(os.path.join(out, n))]
     if os.path.isdir(ddir) and DASHBOARDS not in links:
@@ -161,7 +131,7 @@ def _check_out(out):
         raise ValueError(f"{out}: {', '.join(links)} is a symlink; an export only replaces files it wrote, "
                          "refusing")
     if os.path.lexists(os.path.join(out, EXPORT_FILE)):
-        source = _read_source(os.path.join(out, EXPORT_FILE))
+        source = core_bundle.read_source(os.path.join(out, EXPORT_FILE))
         if source != SOURCE_KEY:
             raise ValueError(f"{out}/{EXPORT_FILE} is from source {source!r}, not {SOURCE_KEY!r}; refusing to "
                              "overwrite another export (use another --out)")
@@ -169,50 +139,6 @@ def _check_out(out):
             and any(n.endswith(".json") for n in os.listdir(ddir)):
         raise ValueError(f"{out}/{DASHBOARDS} holds *.json files of unknown origin (no {EXPORT_FILE}, no "
                          f"{MARKER}); refusing to delete them (use another --out)")
-
-
-def _pid_alive(pid):
-    if os.name != "posix":
-        return True   # no safe probe: os.kill would terminate the process on Windows
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def _acquire_lock(out):
-    """One export per `out`: an O_EXCL lock file holding our PID; a dead holder's lock is removed."""
-    path = os.path.join(out, LOCK_FILE)
-    for _ in range(2):
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
-        except FileExistsError:
-            try:
-                with open(path) as f:
-                    pid = int(f.read().strip())
-            except (OSError, ValueError):
-                pid = None
-            if pid is None or _pid_alive(pid):
-                raise RuntimeError(f"another export into {out} is running (lock {path}, pid {pid}); if none is, "
-                                   f"delete {path}")
-            print(f"  note: removing stale lock {path} of pid {pid}, which is gone", file=sys.stderr)
-            os.remove(path)
-            continue
-        with os.fdopen(fd, "w") as f:
-            f.write(str(os.getpid()))
-        return path
-    raise RuntimeError(f"could not take the export lock {path}; delete it if no export is running")
-
-
-def _clean_stale_staging(out):
-    for name in sorted(os.listdir(out)):
-        if name.startswith(STAGING_PREFIX):
-            path = os.path.join(out, name)
-            print(f"  note: removing {path} left by an interrupted export", file=sys.stderr)
-            shutil.rmtree(path)
 
 
 def _publish(bundle, stage, out, with_dashboards):
@@ -243,7 +169,7 @@ def _publish(bundle, stage, out, with_dashboards):
 
 
 class SentrySource(Source):
-    info = SourceInfo(key="sentry", display="Sentry")
+    info = SourceInfo(key="sentry", display="Sentry", channels_from="alert workflows")
 
     def add_export_args(self, sp):
         sp.add_argument("--dashboard-filter", action="append", metavar="TEXT",
@@ -263,11 +189,11 @@ class SentrySource(Source):
         sentry = client.Sentry()
         created = not os.path.lexists(out)
         os.makedirs(out, exist_ok=True)
-        lock = _acquire_lock(out)
+        lock = core_bundle.acquire_lock(out, SOURCE_KEY)
         try:
             _check_out(out)
             bundle = self._fetch(sentry, args)   # {relative path: data}; nothing in `out` touched yet
-            _clean_stale_staging(out)
+            core_bundle.clean_stale_staging(out, SOURCE_KEY)
             self._stage_and_publish(bundle, out, with_dashboards=not args.no_dashboards)
         finally:
             os.remove(lock)
