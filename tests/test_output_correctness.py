@@ -96,9 +96,9 @@ class NameCollisionTest(unittest.TestCase):
         return sorted(os.listdir(os.path.join(self.out, sub)))
 
     def test_no_file_is_overwritten(self):
-        self.assertEqual(self._files("check-rules"), ["checkout-errors-2.yaml", "checkout-errors.yaml"])
-        self.assertEqual(self._files("synthetic-checks"), ["status-page-bbb.yaml", "status-page.yaml"])
-        self.assertEqual(self._files("dashboards"), ["overview-d-2.yaml", "overview.yaml"])
+        self.assertEqual(self._files("check-rules"), ["checkout-errors-1.yaml", "checkout-errors-2.yaml"])
+        self.assertEqual(self._files("synthetic-checks"), ["status-page-aaa.yaml", "status-page-bbb.yaml"])
+        self.assertEqual(self._files("dashboards"), ["overview-d-1.yaml", "overview-d-2.yaml"])
 
     def test_each_file_keeps_its_own_content(self):
         exprs = set()
@@ -110,7 +110,7 @@ class NameCollisionTest(unittest.TestCase):
     def test_terraform_keys_and_metadata_names_are_unique(self):
         with open(os.path.join(self.out, "terraform", "check_rules.tf")) as f:
             tf = f.read()
-        self.assertIn("checkout_errors   =", tf)
+        self.assertIn("checkout_errors_1 =", tf)
         self.assertIn("checkout_errors_2 =", tf)
         with open(os.path.join(self.out, "synthetic-checks", "status-page-bbb.yaml")) as f:
             self.assertEqual(yaml.safe_load(f)["metadata"]["name"], "status-page-bbb")

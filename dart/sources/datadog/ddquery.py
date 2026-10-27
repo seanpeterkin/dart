@@ -70,6 +70,10 @@ class TranslationError(Exception):
     pass
 
 
+class Untranslatable(TranslationError):
+    """The query parses, but has no faithful Dash0 equivalent: no rule and no panel query is written."""
+
+
 # ---------------------------------------------------------------------------
 # Parsing
 # ---------------------------------------------------------------------------
@@ -108,16 +112,133 @@ def _split_top(s, sep=","):
     return [x.strip() for x in out if x.strip()]
 
 
+_SCOPE_TOKEN = re.compile(r"""\s*(?:
+      (?P<lp>\()                                # grouping (`key:(a OR b)` is one term, below)
+    | (?P<rp>\))
+    | (?P<comma>,)
+    | (?P<op>AND|OR|NOT)(?=[\s(]|$)
+    | (?P<in>[\w.\-/@]+\s+(?:NOT\s+)?IN\s*\([^)]*\))
+    | (?P<term>!?[\w.\-/@$]+(?::(?:\([^)]*\)|[^\s,()]+))?)
+    )""", re.X)
+
+
+def _scope_tokens(scope):
+    pos, out = 0, []
+    while pos < len(scope):
+        if scope[pos:].strip() == "":
+            break
+        m = _SCOPE_TOKEN.match(scope, pos)
+        if not m or m.end() == pos:
+            raise TranslationError(f"cannot parse scope at {scope[pos:][:30]!r}")
+        kind = m.lastgroup
+        out.append((kind, m.group(kind).strip()))
+        pos = m.end()
+    return out
+
+
+def _term_key(term):
+    t = term.lstrip("!")
+    m = re.match(r"^([\w.\-/@]+)(?::|\s+(?:NOT\s+)?IN\s*\()", t)
+    return m.group(1) if m else None
+
+
+def _term_values(term):
+    """`key:v` / `key:(a OR b)` -> [values]; None when the term has another shape."""
+    m = re.match(r"^!?[\w.\-/@]+:(.+)$", term)
+    if not m:
+        return None
+    return [v.strip() for v in re.split(r"\s+OR\s+", m.group(1).strip("()"))]
+
+
+class _ScopeParser:
+    """Datadog boolean scope -> a conjunction of terms in the single-term syntax translate_filter reads.
+
+    expr := and (OR and)* ; and := unary ((AND | ,) unary)* ; unary := NOT unary | ( expr ) | term
+    A conjunction maps onto one selector. An OR of plain terms on one key becomes `key:(a OR b)` (a
+    regex); NOT of that becomes `!key:(a OR b)`. Anything else (an OR across keys, or mixed with AND)
+    cannot be a single selector, so it is Untranslatable rather than a merged regex that matches
+    something else."""
+
+    def __init__(self, scope):
+        self.toks, self.i = _scope_tokens(scope), 0
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else (None, None)
+
+    def take(self):
+        tok = self.peek()
+        self.i += 1
+        return tok
+
+    def parse(self):
+        node = self.expr()
+        if self.i != len(self.toks):
+            raise TranslationError(f"unexpected {self.peek()[1]!r} in scope")
+        return node
+
+    def expr(self):
+        nodes = [self.conj()]
+        while self.peek() == ("op", "OR"):
+            self.take()
+            nodes.append(self.conj())
+        return nodes[0] if len(nodes) == 1 else ("or", nodes)
+
+    def conj(self):
+        nodes = [self.unary()]
+        while self.peek()[0] == "comma" or self.peek() == ("op", "AND"):
+            self.take()
+            nodes.append(self.unary())
+        return nodes[0] if len(nodes) == 1 else ("and", nodes)
+
+    def unary(self):
+        kind, val = self.take()
+        if (kind, val) == ("op", "NOT"):
+            return ("not", self.unary())
+        if kind == "lp":
+            node = self.expr()
+            if self.take()[0] != "rp":
+                raise TranslationError("missing ) in scope")
+            return node
+        if kind in ("term", "in"):
+            return ("term", val)
+        raise TranslationError(f"unexpected {val!r} in scope")
+
+
+def _flatten(node, scope):
+    """Parsed scope -> list of terms ANDed together."""
+    kind, val = node
+    if kind == "term":
+        return [val]
+    if kind == "and":
+        return [t for n in val for t in _flatten(n, scope)]
+    if kind == "not":
+        inner = _flatten(val, scope)
+        if len(inner) != 1:   # NOT (a AND b) is an OR across terms
+            raise Untranslatable(f"scope `{scope}` negates several conditions together; no single Dash0 selector")
+        t = inner[0]
+        return [t[1:] if t.startswith("!") else "!" + t]
+    if kind == "or":
+        terms = [_flatten(n, scope) for n in val]
+        if any(len(t) != 1 for t in terms):
+            raise Untranslatable(f"scope `{scope}` mixes OR with AND; no single Dash0 selector")
+        terms = [t[0] for t in terms]
+        keys = {_term_key(t) for t in terms}
+        values = [_term_values(t) for t in terms]
+        if len(keys) != 1 or None in keys or any(t.startswith("!") for t in terms) or None in values:
+            raise Untranslatable(f"scope `{scope}` has an OR across different tags; no single Dash0 selector")
+        joined = [v for vs in values for v in vs]
+        return [f"{keys.pop()}:({' OR '.join(joined)})"]
+    raise TranslationError(f"unsupported scope `{scope}`")
+
+
 def split_filters(scope):
-    """DD scopes: 'a:b,!c:d,$env' or 'a:b AND (c:d OR c:e)' or 'a IN (x,y)'."""
+    """Datadog scope -> list of single-term filters, ANDed: `a:b,!c:d,$env`, `a:b AND (c:d OR c:e)`,
+    `NOT a:(x OR y)`, `a IN (x,y)`. Boolean forms that are not a conjunction raise Untranslatable."""
     scope = scope.strip()
     if scope in ("", "*"):
         return []
-    if re.search(r"\s(AND|OR)\s", scope):
-        parts = re.split(r"\s+AND\s+", scope)
-    else:
-        parts = _split_top(scope)
-    return [p.strip() for p in parts if p.strip() and p.strip() != "*"]
+    terms = _flatten(_ScopeParser(scope).parse(), scope)
+    return [t for t in terms if t not in ("*", "!*")]
 
 
 def parse_mq(m):
@@ -356,6 +477,7 @@ def metric_kind_of(mq, ctx):
         return "distribution"
     if any(m[0] in ("as_count", "as_rate") for m in mq.modifiers):
         return "count"
+    ctx.approx(f"metric type of `{mq.metric}` unknown; assumed gauge (a counter would need increase/rate)")
     return "gauge"
 
 
@@ -488,8 +610,7 @@ def _translate_apm(mq, agg, mods, ctx):
             ctx.approx(f"`{agg}:` latency approximated with histogram_quantile")
             return PQ(f"histogram_quantile({1 if agg == 'max' else 0}, {inner})", groups)
         return PQ(f"histogram_count({inner})", groups)
-    ctx.manual(f"APM metric `{mq.metric}` ({suffix}) has no Dash0 equivalent")
-    return PQ(f"vector(0) /* {mq.raw} */", groups)
+    raise Untranslatable(f"APM metric `{mq.metric}` ({suffix}) has no Dash0 equivalent")
 
 
 OFFSETS = {"hour_before": "1h", "day_before": "1d", "week_before": "1w", "month_before": "4w"}
@@ -573,7 +694,11 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
         return PQ(f"{n}({p.expr}, {args[1].value})", p.groups)
     if n == "default_zero":
         p = translate(args[0], ctx)
-        return PQ(f"({p.expr}) or vector(0)" if not p.groups else p.expr, p.groups)
+        if p.groups:
+            ctx.approx("`default_zero()` on a grouped query dropped: a group with no data has no series in "
+                       "Dash0 instead of 0")
+            return p
+        return PQ(f"({p.expr}) or vector(0)", p.groups)
     if n in ("diff", "derivative"):
         p = translate(args[0], ctx)
         ctx.approx(f"`{n}()` approximated with deriv() over a 5m subquery")

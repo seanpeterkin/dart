@@ -312,7 +312,7 @@
       "id": 1000001,
       "type": "metric alert",
       "query": "avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90",
-      "status": "translated",
+      "status": "approximated",
       "notes": [
         "option `notify_no_data=True` not carried over; review in Dash0",
         "option `renotify_interval=30` not carried over; review in Dash0"

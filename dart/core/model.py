@@ -3,6 +3,11 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 
+class SourceError(Exception):
+    """A problem the user can fix (credentials, permissions, a refused directory). The CLI prints the
+    message and exits non-zero instead of showing a traceback."""
+
+
 @dataclass(frozen=True)
 class SourceInfo:
     key: str        # machine name: CLI argument, rule group, `migrated_from` label (e.g. "datadog")

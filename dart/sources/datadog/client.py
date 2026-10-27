@@ -4,6 +4,8 @@ import time
 
 import requests
 
+from ...core.model import SourceError
+
 
 class Datadog:
     def __init__(self, site=None, api_key=None, app_key=None):
@@ -57,7 +59,14 @@ class Datadog:
         return self._get(f"/api/v1/synthetics/tests/{public_id}/results").get("results", [])
 
     def metric_metadata(self, name):
+        """Metric metadata; {} when Datadog has none (404). Any other failure is an error: without the
+        type, counters would be charted as raw values."""
         try:
             return self._get(f"/api/v1/metrics/{name}")
-        except requests.HTTPError:
-            return {}
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else None
+            if status == 404:
+                return {}
+            hint = (" (the application key needs the `metrics_read` scope)" if status in (401, 403) else "")
+            raise SourceError(f"Datadog returned HTTP {status} for the metadata of metric `{name}`{hint}; "
+                              "metric types decide how counters are translated, so the export stops") from None

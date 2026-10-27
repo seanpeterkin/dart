@@ -23,6 +23,7 @@ import sys
 
 from . import sources
 from .core import writer
+from .core.model import SourceError
 from .env import load_env
 
 
@@ -95,7 +96,7 @@ def main(argv=None):
     handler = {"migrate": cmd_migrate, "export": cmd_export, "convert": cmd_convert, "compare": cmd_compare}[args.cmd]
     try:
         handler(sources.get(args.source), args)
-    except writer.OutputConflict as e:
+    except (writer.OutputConflict, SourceError) as e:
         raise SystemExit(f"dart: error: {e}") from None
 
 

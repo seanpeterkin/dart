@@ -2,7 +2,7 @@
 import re
 
 from ...core import assets
-from ...core.promql import to_label
+from ...core.promql import to_label, with_threshold
 from . import ddquery as dq
 from .logs import logs_selector
 
@@ -84,6 +84,10 @@ class MonitorConverter:
             return None, entry
         try:
             expr, cmp_, notes, status = self._expr(mon)
+        except dq.Untranslatable as e:
+            entry["status"] = "manual"
+            entry["notes"].append(f"{e}; no rule created")
+            return None, entry
         except dq.TranslationError as e:
             entry["status"] = "manual"
             entry["notes"].append(f"query not parseable: {e}")
@@ -94,7 +98,7 @@ class MonitorConverter:
             return None, entry
         entry["notes"].extend(notes)
         entry["status"] = status
-        entry["promql"] = f"{expr} {cmp_} $__threshold"
+        entry["promql"] = with_threshold(expr, cmp_)
         opts = mon.get("options") or {}
         thr = opts.get("thresholds") or {}
         crit, warn = thr.get("critical"), thr.get("warning")
@@ -105,6 +109,8 @@ class MonitorConverter:
                   "threshold_windows"):
             if opts.get(k):
                 entry["notes"].append(f"option `{k}={opts[k]}` not carried over; review in Dash0")
+                if entry["status"] == "translated":   # the alert no longer behaves the same (#32)
+                    entry["status"] = "approximated"
 
         labels = {}
         for t in mon.get("tags") or []:

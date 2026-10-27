@@ -3,7 +3,7 @@
 | | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
 |---|---|---|---|---|
 | Dashboards | 1 | | | |
-| Widgets | 1 | 1 | 0 | 0 |
+| Widgets | 1 | 0 | 1 | 0 |
 | Alerts | 0 | 0 | 0 | 0 |
 | Synthetic tests | 0 | 0 | 0 | 0 |
 
@@ -20,7 +20,7 @@ None found in alert messages.
 ### Minimal  →  `dashboards/minimal.yaml`
 | Widget | Type | Status | Notes |
 |---|---|---|---|
-| Requests | timeseries | ✅  |  |
+| Requests | timeseries | 🟡  | metric type of `app.requests` unknown; assumed gauge (a counter would need increase/rate) |
 
 <details><summary>Query translations</summary>
 

@@ -96,7 +96,7 @@ def check_rule(source, name, alert, expr, summary, description, critical, degrad
                labels=None, source_id="", review_notes=None, enabled=True):
     """A PrometheusRule with one group and one rule, as Dash0 and its Terraform provider expect.
 
-    `expr` already ends with `<comparison> $__threshold`. `review_notes` (when given) means the
+    `expr` already ends with `<comparison> $__threshold`, built with core.promql.with_threshold. `review_notes` (when given) means the
     translation needs a human: the rule is created disabled and the notes lead its description.
     `enabled=False` creates the rule disabled without review text (it was disabled in the source).
     Returns (doc, notes) where notes are adjustments the caller should report."""

@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
 | Widgets | 21 | 10 | 3 | 8 |
-| Alerts | 10 | 6 | 0 | 4 |
+| Alerts | 10 | 5 | 1 | 4 |
 | Synthetic tests | 6 | 2 | 1 | 2 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
@@ -28,7 +28,7 @@ Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
 ## Alerts → check rules
 
-### ✅ High CPU on {{host.name}}
+### 🟡 High CPU on {{host.name}}
 Datadog (metric alert): `avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90`  
 Dash0: `100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold` · ✖ bad_data: 1:2: parse error: unexpected identifier
 - option `notify_no_data=True` not carried over; review in Dash0
