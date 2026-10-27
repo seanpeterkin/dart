@@ -196,7 +196,7 @@ class SentrySource(Source):
             core_bundle.clean_stale_staging(out, SOURCE_KEY)
             self._stage_and_publish(bundle, out, with_dashboards=not args.no_dashboards)
         finally:
-            os.remove(lock)
+            lock.release()
             if created and not os.listdir(out):
                 os.rmdir(out)   # a failed first export leaves nothing behind
 

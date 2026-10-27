@@ -177,13 +177,13 @@ class DeterministicBundleTest(unittest.TestCase):
 
     def test_a_running_export_holds_the_lock(self):
         with tempfile.TemporaryDirectory() as out:
-            with open(os.path.join(out, bundle.lock_file("datadog")), "w") as f:
-                f.write(str(os.getpid()))
+            holder = bundle.acquire_lock(out, "datadog")
             fake = FakeDatadog()
             with mock.patch("dart.sources.datadog.client.Datadog", return_value=fake), \
-                    self.assertRaisesRegex(RuntimeError, "another export"):
+                    self.assertRaisesRegex(RuntimeError, f"another export.*pid {os.getpid()}"):
                 DATADOG.export(parse(DATADOG), out)
             self.assertEqual(fake.calls, [])
+            holder.release()
 
     def test_both_sources_use_the_core_writer(self):
         from dart.sources import sentry
