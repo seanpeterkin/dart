@@ -374,12 +374,19 @@ Expect these differences between the two platforms:
 | --- | --- | --- |
 | `export` fails with 403 | Application key missing a scope | Add the scopes listed under Before you start |
 | `export` fails with 404 or connection errors | Wrong `DD_SITE` | Use the site from your Datadog URL, for example `datadoghq.eu` or `us5.datadoghq.com` |
+| `export` stops at "HTTP 403 for the metadata of metric" | The application key lacks `metrics_read` | Add the scope. The export stops because metric types decide how counters are translated |
+| `export` prints "rate limited, sleeping Ns" | Datadog API rate limit | Nothing to do: requests are retried (a 429 waits for the reset, 5xx back off), up to five attempts |
+| `export` says another export into the folder is running | One export per bundle folder at a time | Wait for it. If none is running, delete the `.dart-datadog-export.lock` file the message names |
+| `convert` says the bundle is incomplete | An export was interrupted, so `export.json` is missing | Run `export` again into the same folder |
+| `convert` says the folder is another source's bundle | `--bundle` points at, for example, a Sentry export | Pass the Datadog bundle, or convert with the source that exported it |
+| `convert` refuses a folder with converted files but no report naming their source | Output from the older `dd2dash0`, or files of unknown origin | Move the folder aside and convert into a fresh one. There is deliberately no flag to adopt such a folder: convert could delete another source's assets and the next `apply` would destroy them in Dash0 |
 | Many queries show "no data yet" | Dash0 exporter not running long enough, wrong dataset, or a resource attribute named differently | Check `DASH0_DATASET`; wait an hour; compare attribute names in the Dash0 explorer and add `tags` mappings |
 | One metric shows "no data yet" everywhere | It comes from the Datadog Agent or has a different OTel name | Add a `host_metrics` mapping entry, or an OTel receiver that produces it |
 | A query is rejected with a parse error | An unusual Datadog function or syntax | Fix the PromQL in the YAML; please share the original query with your Dash0 contact |
-| A counter chart looks like a rate, or the reverse | Datadog metadata had no type for that metric | Re-export (the type is read at export time), or edit the query to use `increase` or `rate` |
+| A counter chart looks like a rate, or the reverse | Datadog has no type for that metric; the report notes "metric type unknown; assumed gauge" | Re-export (the type is read at export time), or edit the query to use `increase` or `rate` |
 | `terraform plan` shows changes on every run | Someone edited the asset in the Dash0 UI | Make the change in the YAML instead, or copy the UI change back into it |
 | A notification channel is not created | Its secret is not set | Add it to `notification_secrets` in `terraform.tfvars` |
+| A synthetic check stays disabled after `apply` | Its basic-auth password or credential headers are not set, or it ran only from private locations | Set `synthetic_check_passwords` / `synthetic_check_headers`; private-only tests need a Dash0 private location |
 | A synthetic test is missing from the export | Filtered out, or it is a browser test | Check --synthetic-filter and --synthetic-tags; browser tests are skipped by design |
 | A converted synthetic check fails its test run | The target blocks Dash0's locations, the assertion differs, or the endpoint is internal | Read the failed assertion in the report; internal endpoints need a Dash0 private location |
 

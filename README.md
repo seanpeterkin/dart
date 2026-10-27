@@ -82,8 +82,11 @@ Every push to `main` and every pull request runs the CI workflow. Its `All check
 | Every query parses | `tests/tools/to_prom_rules.py` turns the goldens and a fresh convert into one rules file; `promtool check rules` parses every check rule and dashboard query |
 | Convert is deterministic | `tests/tools/check_determinism.py`: three converts (two hash seeds, one shuffled bundle) must be byte-identical |
 | Generated Terraform validates | `terraform fmt -check` and `terraform validate` on the smoke convert and every golden module |
+| Guide PDF is current | `tests/tools/check_guide_pdf.py`: the hash stamped into `GUIDE.pdf` matches `GUIDE.md` |
 | Pull request hygiene | No `.claude/`, `CLAUDE.md`, `.env`, `*.tfvars`, state, `dash0/` or `*-export/` in the diff; a `## Golden changes` section when goldens change; conventional PR title (advisory) |
 | Security | gitleaks over the full history, bandit, pip-audit of `constraints.txt` (also weekly on its own) |
+
+`GUIDE.pdf` is built from `GUIDE.md` with `pip install -r tools/requirements-docs.txt && python tools/build_guide_pdf.py` (headless Chrome or Chromium; set `CHROME` if it is not found). The build stamps the hash of `GUIDE.md` into the PDF, and CI fails when `GUIDE.md` changes without a rebuilt PDF.
 
 A coverage report for the changed lines (diff-cover, 90%) runs on pull requests as advice and does not block. The test suite also checks itself: every test must assert something (`tests/test_meta.py`).
 
