@@ -4,6 +4,8 @@
 
 DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboards, check rules and synthetic checks, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
 
+Sentry is in preview: `dart migrate sentry` converts Sentry metric monitors (static and percent-change detectors) to check rules, and reports dashboards, anomaly detectors, uptime and cron monitors, issue alerts and alert workflows for manual follow-up.
+
 **Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting.
 
 ## Quick start
@@ -47,7 +49,7 @@ The tool has two halves: a **source** reads one tool's assets, and a shared **wr
 
 | Path | What it holds |
 | --- | --- |
-| `dart/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog` today |
+| `dart/sources/<source>/` | Everything about one tool: its API client, export, and the translation of its queries, dashboards, alerts and checks. `datadog`, and `sentry` (preview) |
 | `dart/core/assets.py` | Builders for Dash0 dashboards, check rules and synthetic checks, including Dash0's rules (folder paths, evaluation intervals, rules created disabled when they need review) |
 | `dart/core/logs.py`, `core/promql.py` | Log filters and PromQL escaping shared by every source |
 | `dart/core/bundle.py` | Bundle rules shared by every export: `export.json`, ownership markers, the export lock, deterministic JSON |

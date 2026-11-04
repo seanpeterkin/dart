@@ -108,7 +108,7 @@ class LockTest(unittest.TestCase):
     @unittest.skipIf(bundle.fcntl is None, "flock is POSIX-only")
     def test_l5_only_one_holder_and_release_is_idempotent(self):
         a = bundle.acquire_lock(self.out, "sentry")
-        with self.assertRaisesRegex(RuntimeError, f"pid {os.getpid()}"):
+        with self.assertRaisesRegex(bundle.LockError, f"pid {os.getpid()}"):
             bundle.acquire_lock(self.out, "sentry")
         os.remove(a.path)   # someone deleted the lock file: releasing must not raise
         a.release()

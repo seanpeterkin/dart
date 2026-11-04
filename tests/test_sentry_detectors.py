@@ -222,19 +222,33 @@ class MetricIssueTest(unittest.TestCase):
         self.assertIn("sensitivity low", notes(a))
         self.assertIn("above", notes(a))
 
-    def test_percent_manual_pending_convention(self):
-        d = det([c("gt", 10, 75), c("lte", 10, 0)], snuba={"aggregate": "count()"},
+    def test_percent_compares_ratio_with_stored_threshold(self):
+        # Sentry stores percent conditions as 100 +/- X and compares current / earlier * 100 with them
+        # (getsentry/sentry incidents/utils/process_update_helpers.py): 140 = 40% higher (Q1 of #14)
+        d = det([c("gt", 140, 75), c("gt", 120, 50), c("lte", 120, 0)], snuba={"aggregate": "count()"},
                 config={"detectionType": "percent", "comparisonDelta": 3600})
         _, a = convert(d)
-        self.assertIsNone(a.doc)
-        self.assertEqual((a.report["status"], a.report["type"]), ("manual", "metric_issue/percent"))
-        self.assertIn("offset 1h", a.report["promql"])
-        self.assertNotIn("$__threshold", a.report["promql"])
-        self.assertIn("HIGH > 10", notes(a))
-        _, no_delta = convert(det([c("gt", 10, 75)], config={"detectionType": "percent", "comparisonDelta": DROP}))
+        self.assertIsNotNone(a.doc)
+        rule = a.doc["spec"]["groups"][0]["rules"][0]
+        self.assertEqual(a.report["type"], "metric_issue/percent")
+        self.assertTrue(rule["expr"].startswith("100 * ("))
+        self.assertIn("[15m] offset 1h", rule["expr"])
+        self.assertIn(") > 0) > $__threshold", rule["expr"])   # an earlier value of 0 is skipped, not divided by
+        self.assertEqual(rule["annotations"]["dash0-threshold-critical"], "140")
+        self.assertEqual(rule["annotations"]["dash0-threshold-degraded"], "120")
+        self.assertNotIn(" ms", notes(a))   # percentages are never treated as durations
+        self.assertIn("140 = 40% higher", notes(a))
+
+    def test_percent_below_and_missing_delta(self):
+        _, below = convert(det([c("lt", 60, 75)], snuba={"aggregate": "count()"},
+                               config={"detectionType": "percent", "comparisonDelta": 86400}))
+        self.assertIn("offset 24h", below.report["promql"])
+        self.assertNotIn("vector(0)", below.report["promql"])   # a ratio is never filled with zero
+        self.assertTrue(below.report["promql"].endswith("< $__threshold"))
+        _, no_delta = convert(det([c("gt", 110, 75)], config={"detectionType": "percent", "comparisonDelta": DROP}))
         self.assertEqual(no_delta.report["status"], "manual")
+        self.assertIsNone(no_delta.doc)
         self.assertIn("comparisonDelta missing", notes(no_delta))
-        self.assertNotIn("HIGH > 10", notes(no_delta))
 
     def test_project_unresolvable(self):
         _, unexported = convert(det(), detectors.Ctx(SENTRY.info, SentryOptions(), None))

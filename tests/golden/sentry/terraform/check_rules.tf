@@ -1,12 +1,13 @@
 locals {
   # key => YAML file under ../check-rules and the notification channels it routes to
   check_rules = {
-    api_p95_latency  = { file = "api-p95-latency.yaml", channels = [] }
-    web_failure_rate = { file = "web-failure-rate.yaml", channels = [] }
-    orders_too_quiet = { file = "orders-too-quiet.yaml", channels = [] }
-    slow_batch_jobs  = { file = "slow-batch-jobs.yaml", channels = [] }
-    web_error_logs   = { file = "web-error-logs.yaml", channels = [] }
-    web_request_rate = { file = "web-request-rate.yaml", channels = [] }
+    api_p95_latency        = { file = "api-p95-latency.yaml", channels = [] }
+    web_failure_rate       = { file = "web-failure-rate.yaml", channels = [] }
+    orders_too_quiet       = { file = "orders-too-quiet.yaml", channels = [] }
+    slow_batch_jobs        = { file = "slow-batch-jobs.yaml", channels = [] }
+    errors_up_vs_last_hour = { file = "errors-up-vs-last-hour.yaml", channels = [] }
+    web_error_logs         = { file = "web-error-logs.yaml", channels = [] }
+    web_request_rate       = { file = "web-request-rate.yaml", channels = [] }
   }
 
   check_rule_docs = {

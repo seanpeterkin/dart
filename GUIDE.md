@@ -2,6 +2,8 @@
 
 DART (**D**ashboards, **A**lerts & **R**ules → **T**erraform) exports Datadog dashboards, monitors and HTTP synthetic tests, converts them to Dash0 dashboards, check rules and synthetic checks that query your OpenTelemetry data, and generates a Terraform module to manage them.
 
+**Sentry (preview).** `dart export sentry` and `dart convert sentry` follow the same workflow. Today they convert Sentry metric monitors (static and percent-change detectors) to check rules. Dashboards, anomaly detectors, uptime and cron monitors, issue alerts and alert workflows (notifications) are listed in the report for manual follow-up. Credentials: `SENTRY_AUTH_TOKEN` (scopes `org:read`, `alerts:read`, `project:read`) and `SENTRY_ORG`. `--project-map FILE` maps Sentry project slugs to `service.name` values; without it each project is assumed to send its slug. The rest of this guide describes Datadog.
+
 ## The workflow
 
 1. **Dual-ship telemetry.** Add a Dash0 exporter next to the Datadog exporter in your OpenTelemetry Collector so both platforms receive the same data.
@@ -405,4 +407,6 @@ Expect these differences between the two platforms:
 | `DD_API_KEY`, `DD_APP_KEY` | export, compare | Datadog read access |
 | `DASH0_API_URL`, `DASH0_AUTH_TOKEN` | convert `--validate`, compare, Terraform | Dash0 API access |
 | `DASH0_DATASET` | convert, compare | Target dataset; also the Terraform default unless `--dataset` is given |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` | export sentry | Sentry read access (preview) |
+| `SENTRY_BASE_URL` | export sentry | Optional regional Sentry URL, for example `https://de.sentry.io` |
 | `DART_ENV_FILE` | all | Path to a `.env` file other than `./.env` |

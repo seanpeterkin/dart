@@ -80,14 +80,15 @@
       "id": "14",
       "type": "metric_issue/percent",
       "query": "events: count() over 10m",
-      "status": "manual",
+      "status": "approximated",
       "notes": [
         "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
         "assumed service.name = project slug `web`",
-        "percent change against 1h earlier, Sentry conditions HIGH > 40: whether `comparison` is the change in percent or Sentry's 100\u00b1X form is unconfirmed (seanpeterkin/dart#14 Q1); change expression kept, no rule created"
+        "percent change against 1h earlier: like Sentry, the rule compares current / earlier \u00d7 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0"
       ],
-      "promql": "100 * ((sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m]))) - (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h)))) / (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h)))",
-      "channels": []
+      "promql": "100 * (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m]))) / ((sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h))) > 0) > $__threshold",
+      "channels": [],
+      "file": "errors-up-vs-last-hour.yaml"
     },
     {
       "name": "Web error logs",
