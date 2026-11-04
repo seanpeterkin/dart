@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moving from Datadog to Dash0</title>
+<style>
+  :root {
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --ink: #1c2233;
+    --muted: #5d6578;
+    --line: #e2e5ee;
+    --accent: #4f46e5;
+    --accent-soft: #eef0ff;
+    --teal: #0f9f8f;
+    --teal-soft: #e5f6f3;
+    --grey-box: #eef0f4;
+    --green: #1f9d55;   --green-soft: #e6f6ec;
+    --amber: #c27c0e;   --amber-soft: #fdf3e1;
+    --red: #d1435b;     --red-soft: #fcebee;
+    --radius: 14px;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 16px; }
+  header.hero {
+    background: linear-gradient(135deg, #4f46e5 0%, #6d5ef0 45%, #0f9f8f 100%);
+    color: #fff; padding: 56px 0 64px;
+  }
+  .hero .eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; opacity: .85; margin: 0 0 10px; }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.15; margin: 0 0 16px; font-weight: 750; }
+  .hero p.lede { font-size: 19px; max-width: 680px; margin: 0; opacity: .95; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .pill { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+  nav.toc { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  nav.toc .wrap { display: flex; gap: 6px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; scrollbar-width: none; }
+  nav.toc a { white-space: nowrap; color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 12px; border-radius: 999px; }
+  nav.toc a:hover { background: var(--accent-soft); color: var(--accent); }
+  section { padding: 48px 0 8px; }
+  h2 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 .num { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px;
+            background: var(--accent-soft); color: var(--accent); font-size: 17px; margin-right: 10px; vertical-align: 3px; }
+  p.sub { color: var(--muted); margin: 0 0 24px; max-width: 760px; font-size: 17px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; box-shadow: 0 1px 2px rgba(20,25,45,.04); }
+  .diagram { padding: 18px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .caption { color: var(--muted); font-size: 15px; margin: 12px 4px 0; }
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+
+  /* pipeline */
+  .pipeline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px; }
+  .stage { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 10px; text-align: center; }
+  .stage:not(:last-child)::after { content: "→"; position: absolute; right: -18px; top: 50%; transform: translateY(-50%); color: #aab0c0; font-size: 18px; }
+  @media (max-width: 820px) { .pipeline { grid-template-columns: repeat(3, minmax(0, 1fr)); } .stage:nth-child(3)::after { display: none; } }
+  @media (max-width: 520px) { .pipeline { grid-template-columns: 1fr 1fr; gap: 14px; } .stage::after { display: none; } }
+  .stage .ico { width: 44px; height: 44px; margin: 0 auto 10px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); }
+  .stage .ico svg { width: 24px; height: 24px; }
+  .stage b { display: block; font-size: 15px; }
+  .stage span { display: block; color: var(--muted); font-size: 13px; line-height: 1.4; margin-top: 4px; }
+  .stage.start .ico { background: var(--grey-box); }
+  .stage.end .ico { background: var(--teal-soft); }
+
+  /* steps */
+  .steps { position: relative; }
+  .step { display: grid; grid-template-columns: 56px 1fr; gap: 18px; margin-bottom: 18px; }
+  .step .badge { width: 56px; height: 56px; border-radius: 16px; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 700; position: relative; z-index: 1; }
+  .step:nth-child(6) .badge { background: var(--teal); }
+  .step .card h3 { margin: 0 0 6px; font-size: 20px; }
+  .step .card p { margin: 0 0 14px; color: var(--muted); }
+  .who { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .who div { border-radius: 10px; padding: 12px 14px; font-size: 15px; }
+  .who .you { background: var(--accent-soft); }
+  .who .dart { background: var(--teal-soft); }
+  .who strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 4px; }
+  .who .you strong { color: var(--accent); }
+  .who .dart strong { color: var(--teal); }
+  .repeat { display: inline-block; margin-top: 4px; font-size: 14px; color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 999px; }
+
+  /* moves */
+  .move { display: flex; flex-direction: column; gap: 10px; }
+  .move .from, .move .to { border-radius: 10px; padding: 10px 12px; font-weight: 600; font-size: 15px; }
+  .move .from { background: var(--grey-box); color: #3c4356; }
+  .move .to { background: var(--teal-soft); color: #0b6e63; }
+  .move .down { text-align: center; color: #aab0c0; line-height: 1; }
+  .move p { margin: 0; color: var(--muted); font-size: 14px; }
+  ul.clean { margin: 0; padding-left: 20px; }
+  ul.clean li { margin: 6px 0; }
+
+  /* statuses */
+  .status { border-radius: var(--radius); padding: 22px; border: 1px solid transparent; }
+  .status .dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; margin-right: 8px; vertical-align: 1px; }
+  .status h3 { margin: 0 0 8px; font-size: 19px; }
+  .status p { margin: 0 0 10px; }
+  .status .todo { font-size: 14px; font-weight: 600; }
+  .s-green { background: var(--green-soft); border-color: #c6ead3; } .s-green .dot { background: var(--green); } .s-green .todo { color: var(--green); }
+  .s-amber { background: var(--amber-soft); border-color: #f2ddb4; } .s-amber .dot { background: var(--amber); } .s-amber .todo { color: var(--amber); }
+  .s-red { background: var(--red-soft); border-color: #f4c9d1; } .s-red .dot { background: var(--red); } .s-red .todo { color: var(--red); }
+
+  /* names */
+  .names { display: grid; grid-template-columns: 1fr 28px 1fr 28px 1fr; gap: 10px; align-items: center; }
+  .names .h { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+  .names .cell { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .names .cell code { font: 14px/1.4 "SF Mono", Menlo, Consolas, monospace; word-break: break-word; }
+  .names .a { text-align: center; color: #aab0c0; }
+  .names .otel { border-left: 4px solid var(--accent); }
+  .names .dd { border-left: 4px solid #9aa1b2; }
+  .names .d0 { border-left: 4px solid var(--teal); }
+  @media (max-width: 720px) {
+    .names { grid-template-columns: 1fr; }
+    .names .a { transform: rotate(90deg); }
+    .names .h { display: none; }
+  }
+
+  /* secrets */
+  .safe h3, .private h3 { margin: 0 0 12px; font-size: 19px; display: flex; align-items: center; gap: 10px; }
+  .safe { border-top: 4px solid var(--teal); }
+  .private { border-top: 4px solid var(--red); }
+  .file { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+  .file:last-child { border-bottom: 0; }
+  .file code { font: 13px "SF Mono", Menlo, Consolas, monospace; background: var(--grey-box); padding: 2px 6px; border-radius: 6px; white-space: nowrap; }
+  .file span { color: var(--muted); font-size: 14px; }
+
+  /* checklist */
+  .check label { display: flex; gap: 12px; align-items: flex-start; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .check label:last-child { border-bottom: 0; }
+  .check input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--teal); flex: 0 0 auto; }
+  .check input:checked + span { color: var(--muted); text-decoration: line-through; }
+
+  dl.gloss { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 0; }
+  dl.gloss div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  dl.gloss dt { font-weight: 700; margin-bottom: 4px; }
+  dl.gloss dd { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .callout { background: var(--accent-soft); border-radius: 12px; padding: 16px 18px; margin-top: 18px; font-size: 15px; }
+  .callout b { color: var(--accent); }
+  footer { padding: 48px 0 64px; color: var(--muted); font-size: 15px; }
+  footer .card { text-align: center; }
+  @media print {
+    nav.toc { display: none; }
+    section { break-inside: avoid-page; }
+    .card, .status, .stage { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">A visual guide</p>
+    <h1>Moving your dashboards and alerts from Datadog to Dash0</h1>
+    <p class="lede">DART copies your Datadog dashboards, monitors and website checks into Dash0, so your team keeps the views and alerts it relies on. This page explains the journey in pictures. The full guide has every command and option.</p>
+    <div class="pills">
+      <span class="pill">Dashboards</span><span class="pill">Alerts</span><span class="pill">Website checks</span><span class="pill">Managed as code</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="wrap">
+    <a href="#picture">The big picture</a>
+    <a href="#how">How DART works</a>
+    <a href="#steps">The six steps</a>
+    <a href="#moves">What moves</a>
+    <a href="#report">Reading the report</a>
+    <a href="#names">Why names change</a>
+    <a href="#secrets">Keeping secrets safe</a>
+    <a href="#cutover">Cut-over checklist</a>
+    <a href="#words">Glossary</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section id="picture">
+  <h2><span class="num">1</span>The big picture</h2>
+  <p class="sub">Your services already describe what they are doing using OpenTelemetry, an open standard. During the migration, the OpenTelemetry Collector sends the same data to Datadog and to Dash0, so you can compare them side by side before you switch.</p>
+  <div class="card diagram">
+    <svg viewBox="0 0 820 310" role="img" aria-labelledby="pic-t pic-d">
+      <title id="pic-t">Data flow during the migration</title>
+      <desc id="pic-d">Your services send telemetry to the OpenTelemetry Collector, which sends a copy to Datadog and a copy to Dash0.</desc>
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#9aa1b2"/>
+        </marker>
+        <marker id="aht" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#0f9f8f"/>
+        </marker>
+      </defs>
+      <!-- services -->
+      <rect x="16" y="95" width="190" height="120" rx="16" fill="#eef0ff" stroke="#c9cdfb"/>
+      <g fill="#4f46e5">
+        <rect x="40" y="117" width="38" height="28" rx="6"/><rect x="92" y="117" width="38" height="28" rx="6"/><rect x="144" y="117" width="38" height="28" rx="6"/>
+      </g>
+      <text x="111" y="174" text-anchor="middle" font-size="17" font-weight="700" fill="#1c2233">Your services</text>
+      <text x="111" y="196" text-anchor="middle" font-size="13" fill="#5d6578">using OpenTelemetry</text>
+      <!-- arrow to collector -->
+      <line x1="212" y1="155" x2="298" y2="155" stroke="#9aa1b2" stroke-width="3" marker-end="url(#ah)"/>
+      <text x="255" y="128" text-anchor="middle" font-size="12" fill="#5d6578">metrics, logs</text>
+      <text x="255" y="143" text-anchor="middle" font-size="12" fill="#5d6578">and traces</text>
+      <!-- collector -->
+      <rect x="305" y="90" width="210" height="130" rx="16" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+      <circle cx="410" cy="128" r="18" fill="#eef0ff"/>
+      <path d="M401 128h18M410 119v18" stroke="#4f46e5" stroke-width="3" stroke-linecap="round"/>
+      <text x="410" y="172" text-anchor="middle" font-size="17" font-weight="700" fill="#1c2233">OpenTelemetry</text>
+      <text x="410" y="192" text-anchor="middle" font-size="17" font-weight="700" fill="#1c2233">Collector</text>
+      <text x="410" y="210" text-anchor="middle" font-size="12" fill="#5d6578">sends a copy to both</text>
+      <!-- branches -->
+      <path d="M515 135 C 560 135, 560 72, 600 72" fill="none" stroke="#9aa1b2" stroke-width="3" marker-end="url(#ah)"/>
+      <path d="M515 175 C 560 175, 560 238, 600 238" fill="none" stroke="#0f9f8f" stroke-width="3" marker-end="url(#aht)"/>
+      <!-- datadog -->
+      <rect x="605" y="22" width="200" height="100" rx="16" fill="#eef0f4" stroke="#d5d9e2"/>
+      <text x="705" y="66" text-anchor="middle" font-size="18" font-weight="700" fill="#3c4356">Datadog</text>
+      <text x="705" y="90" text-anchor="middle" font-size="13" fill="#5d6578">what you use today</text>
+      <!-- dash0 -->
+      <rect x="605" y="188" width="200" height="100" rx="16" fill="#e5f6f3" stroke="#0f9f8f" stroke-width="2"/>
+      <text x="705" y="232" text-anchor="middle" font-size="18" font-weight="700" fill="#0b6e63">Dash0</text>
+      <text x="705" y="256" text-anchor="middle" font-size="13" fill="#2f6f67">where you are moving</text>
+      <text x="580" y="160" text-anchor="middle" font-size="12" font-weight="600" fill="#4f46e5">same data</text>
+    </svg>
+    <p class="caption">Nothing changes in your applications. Adding Dash0 is one extra destination in the Collector's configuration, and removing Datadog at the end is taking one away.</p>
+  </div>
+</section>
+
+<section id="how">
+  <h2><span class="num">2</span>How DART works</h2>
+  <p class="sub">DART reads your Datadog setup, never changes it, and turns it into Dash0 files that a tool called Terraform creates for you. Everything in between is plain files your team can read and review.</p>
+  <div class="pipeline" role="list">
+    <div class="stage start" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#3c4356" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 14l3-3 3 2 4-5"/></svg></div>
+      <b>Your Datadog setup</b><span>dashboards, monitors, website checks</span>
+    </div>
+    <div class="stage" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></div>
+      <b>Export</b><span>a read-only copy saved as files</span>
+    </div>
+    <div class="stage" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round"><path d="M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4"/></svg></div>
+      <b>Convert</b><span>Dash0 versions, checked against your live data</span>
+    </div>
+    <div class="stage" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></div>
+      <b>Review</b><span>a report lists anything that needs a person</span>
+    </div>
+    <div class="stage" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="2" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg></div>
+      <b>Apply</b><span>Terraform creates it all in Dash0</span>
+    </div>
+    <div class="stage end" role="listitem">
+      <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#0f9f8f" stroke-width="2" stroke-linecap="round"><path d="M4 18V9M10 18V5M16 18v-6M22 18H2"/></svg></div>
+      <b>Live in Dash0</b><span>changed from now on through code review</span>
+    </div>
+  </div>
+  <div class="card" style="margin-top:18px">
+    <h3 style="margin:0 0 6px;font-size:19px">Getting set up</h3>
+    <p style="margin:0 0 14px;color:var(--muted)">DART comes as a zip file. You need Python 3.10 or later and your Datadog and Dash0 keys.</p>
+    <div class="grid g3">
+      <div class="who"><div class="you"><strong>1 · Unzip</strong><code>unzip dart-datadog-to-dash0.zip</code><br>On Windows: right-click, <b>Extract All</b>.</div></div>
+      <div class="who"><div class="you"><strong>2 · Install</strong><code>cd dart</code><br><code>pip3 install -r requirements.txt</code></div></div>
+      <div class="who"><div class="you"><strong>3 · Add your keys</strong>Copy <code>.env.example</code> to <code>.env</code> and fill in the Datadog and Dash0 keys.</div></div>
+    </div>
+  </div>
+  <div class="callout"><b>Why Terraform?</b> Terraform keeps a record of what exists in Dash0 as files in a repository. Changes go through the same review your team already uses for code, and nothing gets lost or edited by accident.</div>
+</section>
+
+<section id="steps">
+  <h2><span class="num">3</span>The six steps</h2>
+  <p class="sub">Most of the work is in steps 3 and 4. Steps 2 to 4 can be repeated as often as you like, which is how you pick up changes people make in Datadog before you switch.</p>
+  <div class="steps">
+    <div class="step">
+      <div class="badge">1</div>
+      <div class="card">
+        <h3>Send your data to both tools</h3>
+        <p>Add Dash0 as a second destination in your OpenTelemetry Collector. Datadog keeps working exactly as before.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Add the Dash0 exporter to the Collector configuration and roll it out.</div><div class="dart"><strong>DART does</strong>Nothing yet. Give the data an hour to arrive in Dash0.</div></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="badge">2</div>
+      <div class="card">
+        <h3>Export from Datadog</h3>
+        <p>DART saves a copy of the dashboards, monitors and website checks you choose. It only reads; it never changes anything in Datadog.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Pick what to move first, for example one team's dashboards and alerts.</div><div class="dart"><strong>DART does</strong>Downloads them as files and notes the type of every metric they use.</div></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="badge">3</div>
+      <div class="card">
+        <h3>Convert and check</h3>
+        <p>DART writes the Dash0 version of everything, then asks Dash0 to run each query and each website check once to prove they work.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Run one command.</div><div class="dart"><strong>DART does</strong>Writes dashboards, alerts, checks, a Terraform setup and a report of what it did.</div></div>
+        <span class="repeat">↻ repeatable</span>
+      </div>
+    </div>
+    <div class="step">
+      <div class="badge">4</div>
+      <div class="card">
+        <h3>Review the report</h3>
+        <p>The report gives every item a green, yellow or red status. Fix what it flags, then convert again.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Read the yellow and red items, adjust names if needed, and open a pull request.</div><div class="dart"><strong>DART does</strong>Explains each difference in plain words next to the item.</div></div>
+        <span class="repeat">↻ repeatable</span>
+      </div>
+    </div>
+    <div class="step">
+      <div class="badge">5</div>
+      <div class="card">
+        <h3>Create everything in Dash0</h3>
+        <p>Terraform creates the dashboards, alerts and checks in Dash0. From here on, changes go through pull requests.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Run <code>terraform apply</code>, and add notification secrets such as Slack webhooks.</div><div class="dart"><strong>DART does</strong>Has already prepared the Terraform files and an example for the secrets.</div></div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="badge">6</div>
+      <div class="card">
+        <h3>Switch over</h3>
+        <p>Once Dash0 alerts the right people at the right time, retire the Datadog versions.</p>
+        <div class="who"><div class="you"><strong>You do</strong>Point on-call at Dash0, turn off Datadog monitors and checks, then remove Datadog from the Collector.</div><div class="dart"><strong>DART does</strong>Its <code>compare</code> command can show Datadog and Dash0 alert values side by side first.</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="moves">
+  <h2><span class="num">4</span>What moves</h2>
+  <p class="sub">Four kinds of things move across. The report lists every one of them, including anything that could not be moved automatically.</p>
+  <div class="grid g4">
+    <div class="card move"><div class="from">Datadog dashboards</div><div class="down">↓</div><div class="to">Dash0 dashboards</div><p>Charts, tables, numbers and log views, in a "Migrated from Datadog" folder.</p></div>
+    <div class="card move"><div class="from">Datadog monitors</div><div class="down">↓</div><div class="to">Dash0 alerts</div><p>With the same warning and critical thresholds.</p></div>
+    <div class="card move"><div class="from">Website checks</div><div class="down">↓</div><div class="to">Dash0 synthetic checks</div><p>HTTP checks run from the nearest Dash0 location.</p></div>
+    <div class="card move"><div class="from">@-mentions in alert messages</div><div class="down">↓</div><div class="to">Notification channels</div><p>Slack, PagerDuty, Opsgenie, Teams, webhooks and e-mail.</p></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:18px">Moves with a small difference</h3>
+      <ul class="clean">
+        <li>Smoothing and cumulative functions use the closest Dash0 equivalent.</li>
+        <li>Heatmaps become percentile lines.</li>
+        <li>Website checks in cities Dash0 does not run from use the nearest location.</li>
+        <li>Monitor settings with no Dash0 equivalent, such as re-notify intervals, are listed per alert.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:18px">Needs a person</h3>
+      <ul class="clean">
+        <li>Anomaly and forecast monitors: the alert is created switched off, ready to finish.</li>
+        <li>Composite, SLO, event and RUM monitors: the report suggests the Dash0 equivalent.</li>
+        <li>Host maps, images and embedded pages: a note panel explains what to use instead.</li>
+        <li>Browser tests: Dash0 checks run HTTP requests, so these are skipped.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="report">
+  <h2><span class="num">5</span>Reading the report</h2>
+  <p class="sub">Every dashboard chart, alert and check gets one of three colours. Start with the red ones, then read the yellow notes.</p>
+  <div class="grid g3">
+    <div class="status s-green">
+      <h3><span class="dot"></span>Translated</h3>
+      <p>Works the same way it did in Datadog.</p>
+      <div class="todo">What to do: spot-check a few.</div>
+    </div>
+    <div class="status s-amber">
+      <h3><span class="dot"></span>Approximated</h3>
+      <p>Works, with a small difference the note describes.</p>
+      <div class="todo">What to do: read the note, accept it or adjust.</div>
+    </div>
+    <div class="status s-red">
+      <h3><span class="dot"></span>Needs review</h3>
+      <p>No safe automatic version. Charts get a placeholder and alerts are created switched off.</p>
+      <div class="todo">What to do: rebuild by hand, then switch on.</div>
+    </div>
+  </div>
+  <div class="callout"><b>"No data yet" is not always a problem.</b> A query can be correct and still show no data, for example a week-over-week comparison in the first week, or an error alert while nothing is failing. If a whole group of charts shows no data, the cause is usually a name that differs, which the next section explains.</div>
+</section>
+
+<section id="names">
+  <h2><span class="num">6</span>Why names change</h2>
+  <p class="sub">On its way into Datadog, your data is renamed to Datadog's style. Dash0 keeps the original OpenTelemetry names. DART translates each Datadog name back to the original so the new charts and alerts find your data.</p>
+  <div class="card">
+    <div class="names">
+      <div class="h">In your services</div><div></div><div class="h">How Datadog shows it</div><div></div><div class="h">What DART writes for Dash0</div>
+      <div class="cell otel"><code>service.name = checkout</code></div><div class="a">→</div><div class="cell dd"><code>service:checkout</code></div><div class="a">→</div><div class="cell d0"><code>service_name="checkout"</code></div>
+      <div class="cell otel"><code>deployment.environment.name = prod</code></div><div class="a">→</div><div class="cell dd"><code>env:prod</code></div><div class="a">→</div><div class="cell d0"><code>deployment_environment_name="prod"</code></div>
+      <div class="cell otel"><code>system.cpu.utilization</code> (0 to 1)</div><div class="a">→</div><div class="cell dd"><code>system.cpu.user</code> (percent)</div><div class="a">→</div><div class="cell d0"><code>100 × system.cpu.utilization</code></div>
+      <div class="cell otel">server spans</div><div class="a">→</div><div class="cell dd"><code>trace.http.server.request.hits</code></div><div class="a">→</div><div class="cell d0">Dash0 span counts</div>
+    </div>
+    <p class="caption">The standard names work out of the box. If your services use different ones, one line in a small mapping file fixes every chart and alert that uses that name.</p>
+  </div>
+</section>
+
+<section id="secrets">
+  <h2><span class="num">7</span>Keeping secrets safe</h2>
+  <p class="sub">The Dash0 files DART writes are meant to be shared and reviewed. A few files hold passwords and keys and must stay private. DART writes ignore rules for them automatically, so Git skips them.</p>
+  <div class="grid g2">
+    <div class="card safe">
+      <h3>✓ Share and review</h3>
+      <div class="file"><code>dashboards/</code><span>Dash0 dashboards</span></div>
+      <div class="file"><code>check-rules/</code><span>Dash0 alerts</span></div>
+      <div class="file"><code>synthetic-checks/</code><span>Dash0 website checks</span></div>
+      <div class="file"><code>terraform/*.tf</code><span>the Terraform setup</span></div>
+      <div class="file"><code>migration-report.md</code><span>what moved and how</span></div>
+    </div>
+    <div class="card private">
+      <h3>✕ Keep private</h3>
+      <div class="file"><code>.env</code><span>your Datadog and Dash0 keys</span></div>
+      <div class="file"><code>datadog-export/</code><span>the raw export, which can contain check passwords and headers</span></div>
+      <div class="file"><code>terraform.tfvars</code><span>notification secrets and check passwords</span></div>
+      <div class="file"><code>*.tfstate</code><span>Terraform's own records</span></div>
+    </div>
+  </div>
+  <div class="callout"><b>Website checks that log in</b> are created switched off. They switch on once their password or key is added to Terraform's private settings, so a secret never ends up in a shared file.</div>
+</section>
+
+<section id="cutover">
+  <h2><span class="num">8</span>Cut-over checklist</h2>
+  <p class="sub">Tick these off before you switch on-call to Dash0. The boxes work on this page; they reset when you reload it.</p>
+  <div class="card check">
+    <label><input type="checkbox"><span>Dash0 has been receiving data for at least a day.</span></label>
+    <label><input type="checkbox"><span>Every red item in the report is rebuilt or deliberately dropped.</span></label>
+    <label><input type="checkbox"><span>The yellow notes have been read and accepted.</span></label>
+    <label><input type="checkbox"><span>Notification secrets are set, and a test alert reached the right channel.</span></label>
+    <label><input type="checkbox"><span>Website checks that need a password or key are switched on.</span></label>
+    <label><input type="checkbox"><span>Key alerts show the same values in both tools (DART's <code>compare</code> helps here).</span></label>
+    <label><input type="checkbox"><span>The Dash0 files live in a repository, and changes go through pull requests.</span></label>
+    <label><input type="checkbox"><span>On-call points at Dash0; Datadog monitors and checks are switched off.</span></label>
+    <label><input type="checkbox"><span>Datadog is removed from the Collector configuration.</span></label>
+  </div>
+</section>
+
+<section id="words">
+  <h2><span class="num">9</span>Glossary</h2>
+  <p class="sub">The few technical words this guide uses.</p>
+  <dl class="gloss">
+    <div><dt>OpenTelemetry</dt><dd>An open standard for how applications describe what they are doing: metrics, logs and traces.</dd></div>
+    <div><dt>Collector</dt><dd>A small service that receives that data and forwards it to one or more tools.</dd></div>
+    <div><dt>Dataset</dt><dd>A separate space in Dash0, often one per environment such as production or staging.</dd></div>
+    <div><dt>Check rule</dt><dd>Dash0's name for an alert: a query plus warning and critical thresholds.</dd></div>
+    <div><dt>Synthetic check</dt><dd>A website check: Dash0 calls a URL on a schedule and alerts when the answer is wrong or slow.</dd></div>
+    <div><dt>Terraform</dt><dd>A tool that creates and updates things from files, so the files in your repository decide what exists.</dd></div>
+    <div><dt>Pull request</dt><dd>A proposed change that teammates review before it is accepted.</dd></div>
+    <div><dt>Mapping file</dt><dd>A short list telling DART that a Datadog name means a different OpenTelemetry name in your setup.</dd></div>
+  </dl>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="card">For every command, option and troubleshooting tip, see the full guide: <strong>DART-Datadog-to-Dash0-Guide.pdf</strong>.</div>
+  </div>
+</footer>
+
+</body>
+</html>
