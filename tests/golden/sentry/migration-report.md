@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | Dashboards | 0 | | | |
 | Widgets | 0 | 0 | 0 | 0 |
-| Alerts | 16 | 0 | 6 | 10 |
+| Alerts | 16 | 0 | 7 | 9 |
 | Synthetic tests | 1 | 0 | 0 | 1 |
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
@@ -49,12 +49,12 @@ Dash0: `sum (increase({otel_metric_name="dash0.span.events", otel_span_event_nam
 - assumed service.name = project slug `backend`
 - Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created
 
-### 🔴 Errors up vs last hour
+### 🟡 Errors up vs last hour
 Sentry (metric_issue/percent): `events: count() over 10m`  
-Dash0: `100 * ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) - (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h)))) / (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h)))` 
+Dash0: `100 * (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) / ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h))) > 0) > $__threshold` 
 - Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
 - assumed service.name = project slug `web`
-- percent change against 1h earlier, Sentry conditions HIGH > 40: whether `comparison` is the change in percent or Sentry's 100±X form is unconfirmed (seanpeterkin/dart#14 Q1); change expression kept, no rule created
+- percent change against 1h earlier: like Sentry, the rule compares current / earlier × 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0
 
 ### 🟡 Web error logs
 Sentry (metric_issue/static): `events_analytics_platform: count() | severity:error environment:staging over 10m`  
@@ -78,15 +78,15 @@ Sentry (cron): `crontab 0 2 * * *`
 - Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry
 
 ### 🔴 Error Monitor
-Sentry (error): ``  
+Sentry (error)  
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
 
 ### 🔴 Issue Stream
-Sentry (issue_stream): ``  
+Sentry (issue_stream)  
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
 
 ### 🔴 App size
-Sentry (preprod_size_analysis): ``  
+Sentry (preprod_size_analysis)  
 - Sentry detector type `preprod_size_analysis` has no Dash0 equivalent
 
 ### 🟡 Web request rate
@@ -97,11 +97,11 @@ Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", depl
 - resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
 
 ### 🔴 Page backend on-call
-Sentry (workflow): ``  
+Sentry (workflow)  
 - alert workflows and their notifications are converted in a later release
 
 ### 🔴 New issues in backend
-Sentry (workflow): ``  
+Sentry (workflow)  
 - alert workflows and their notifications are converted in a later release
 
 ## Synthetic tests → synthetic checks

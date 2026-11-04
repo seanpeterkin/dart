@@ -241,25 +241,33 @@ def _metric(det, ctx):
 
     if detection == "dynamic":
         return manual(_dynamic_note(det), base.expr)
-    if detection == "percent":
-        # Q1 (seanpeterkin/dart#14): is `comparison` the change in percent (10 = +10%) or 100±X (110)?
-        # Until that is confirmed a percent detector is manual: the change expression is kept, no rule.
-        return _percent(det, config, t.query, w, base.expr, manual)
     if detection is None:
         return manual("detectionType missing from export", base.expr)
-    if detection != "static":
+    if detection not in ("static", "percent"):
         return manual(f"detection type `{detection}` not supported", base.expr)
+    percent = detection == "percent"
+    delta = config.get("comparisonDelta")
+    if percent and not _positive_int(delta):
+        what = "missing from export" if delta is None else f"{delta!r} is not a positive number of seconds"
+        return manual(f"percent-change detector: comparisonDelta {what}; no rule created", base.expr)
 
-    try:
-        levels = _levels(det.get("conditionGroup"), base.unit)
+    try:   # percent thresholds are percentages of the earlier value, never durations
+        levels = _levels(det.get("conditionGroup"), None if percent else base.unit)
     except _Refused as e:
         return manual(str(e), base.expr)
     op, critical, degraded, level_notes, level_status = levels
     try:
-        built = build(t.query, w, fill_zero=op in _BELOW and t.query.fn in _FILL_FNS)
+        if percent:
+            expr = _percent_expr(t.query, w, base.expr, assets.duration(delta))
+        else:
+            expr = build(t.query, w, fill_zero=op in _BELOW and t.query.fn in _FILL_FNS).expr
     except ValueError as e:
         return manual(f"query not expressible in PromQL: {e}", base.expr)
     entry["status"] = worse(entry["status"], level_status)
+    if percent:
+        entry["notes"].append(f"percent change against {assets.duration(delta)} earlier: like Sentry, the rule "
+                              "compares current / earlier × 100 with the threshold (140 = 40% higher, 60 = 40% "
+                              "lower) and skips windows whose earlier value is 0")
     entry["notes"].extend(level_notes)
     enabled = det.get("enabled")
     if enabled is False:
@@ -267,7 +275,7 @@ def _metric(det, ctx):
     elif enabled is not True:
         entry["status"] = worse(entry["status"], APPROXIMATED)
         entry["notes"].append("enabled state missing from export; created disabled")
-    entry["promql"] = with_threshold(built.expr, _OPS[op])
+    entry["promql"] = with_threshold(expr, _OPS[op])
     description = det.get("description")
     description = description if isinstance(description, str) and description.strip() else name
     doc, adjustments = assets.check_rule(
@@ -387,18 +395,9 @@ def _dynamic_note(det):
     return f"Sentry anomaly detection ({detail}) has no Dash0 equivalent; base query kept, no rule created"
 
 
-def _percent(det, config, query, w, base_expr, manual):
-    delta = config.get("comparisonDelta")
-    if not _positive_int(delta):
-        what = "missing from export" if delta is None else f"{delta!r} is not a positive number of seconds"
-        return manual(f"percent-change detector: comparisonDelta {what}; no rule created", base_expr)
-    shift = assets.duration(delta)
+def _percent_expr(query, w, base_expr, shift):
+    """Sentry's percent detectors compare current / earlier * 100 with the threshold as stored (100 ± X,
+    getsentry/sentry incidents/utils/process_update_helpers.py) and skip an update whose earlier value is 0;
+    `> 0` drops those windows here too, instead of dividing by zero."""
     prev = build(query, w, offset=shift).expr
-    expr = f"100 * (({base_expr}) - ({prev})) / ({prev})"
-    conds = [c for c in _at(det, ("conditionGroup", "conditions")) or [] if c.get("conditionResult")]
-    conds.sort(key=lambda c: c["conditionResult"], reverse=True)   # ints, by _shape_error
-    quoted = ", ".join(f"{_PRIORITY.get(c['conditionResult'], c['conditionResult'])} "
-                       f"{_OPS.get(c.get('type'), c.get('type'))} {c.get('comparison')}" for c in conds) or "no condition"
-    return manual(f"percent change against {shift} earlier, Sentry conditions {quoted}: whether `comparison` is the "
-                   "change in percent or Sentry's 100±X form is unconfirmed (seanpeterkin/dart#14 Q1); change "
-                   "expression kept, no rule created", expr)
+    return f"100 * ({base_expr}) / (({prev}) > 0)"

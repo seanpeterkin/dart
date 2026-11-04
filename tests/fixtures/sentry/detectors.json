@@ -329,13 +329,13 @@
       "actions": [],
       "conditions": [
         {
-          "comparison": 40,
+          "comparison": 140,
           "conditionResult": 75,
           "id": "141",
           "type": "gt"
         },
         {
-          "comparison": 40,
+          "comparison": 140,
           "conditionResult": 0,
           "id": "142",
           "type": "lte"

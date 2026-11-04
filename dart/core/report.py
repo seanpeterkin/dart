@@ -57,7 +57,8 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
     L += ["## Alerts → check rules", ""]
     for m in rule_reports:
         L.append(f"### {ICON[m['status']]} {m['name']}")
-        L.append(f"{source.display} ({m['type']}): `{m['query']}`  ")
+        query = f": `{m['query']}`" if m["query"] else ""   # issue, cron and workflow entries may have none
+        L.append(f"{source.display} ({m['type']}){query}  ")
         if m.get("promql"):
             v = validation.get(m.get("promql_validate") or "", {})
             L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")

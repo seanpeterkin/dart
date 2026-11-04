@@ -180,7 +180,7 @@ class DeterministicBundleTest(unittest.TestCase):
             holder = bundle.acquire_lock(out, "datadog")
             fake = FakeDatadog()
             with mock.patch("dart.sources.datadog.client.Datadog", return_value=fake), \
-                    self.assertRaisesRegex(RuntimeError, f"another export.*pid {os.getpid()}"):
+                    self.assertRaisesRegex(bundle.LockError, f"another export.*pid {os.getpid()}"):
                 DATADOG.export(parse(DATADOG), out)
             self.assertEqual(fake.calls, [])
             holder.release()

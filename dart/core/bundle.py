@@ -17,6 +17,8 @@ try:
 except ImportError:   # Windows
     fcntl = None
 
+from .model import SourceError
+
 EXPORT_FILE = "export.json"
 EXPORT_VERSION = 1
 # bundles that predate export.json, recognised by the files their export always wrote
@@ -115,6 +117,10 @@ def _pid_alive(pid):
     return True
 
 
+class LockError(SourceError):
+    """Another export holds the bundle directory (or its lock cannot be taken): the user's to resolve."""
+
+
 class ExportLock:
     """One export per bundle directory. Release with release() (idempotent).
 
@@ -139,7 +145,7 @@ class ExportLock:
             return None
 
     def _busy(self, pid):
-        return RuntimeError(f"another export into {os.path.dirname(self.path)} is running (lock {self.path}, "
+        return LockError(f"another export into {os.path.dirname(self.path)} is running (lock {self.path}, "
                             f"pid {pid}); if none is, delete {self.path}")
 
     def _flock(self):
@@ -165,7 +171,7 @@ class ExportLock:
             os.write(fd, str(os.getpid()).encode())
             self.fd = fd
             return
-        raise RuntimeError(f"could not take the export lock {self.path}; delete it if no export is running")
+        raise LockError(f"could not take the export lock {self.path}; delete it if no export is running")
 
     def _exclusive_create(self):
         for _ in range(2):
@@ -181,7 +187,7 @@ class ExportLock:
             with os.fdopen(fd, "w") as f:
                 f.write(str(os.getpid()))
             return
-        raise RuntimeError(f"could not take the export lock {self.path}; delete it if no export is running")
+        raise LockError(f"could not take the export lock {self.path}; delete it if no export is running")
 
     def release(self):
         try:

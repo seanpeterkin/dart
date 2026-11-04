@@ -475,7 +475,7 @@ class ExportTest(unittest.TestCase):
         before = snapshot(self.out)
         holder = core_bundle.acquire_lock(self.out, "sentry")   # a running export holds the lock
         fake = FakeClient()
-        with self.assertRaisesRegex(SentryError, re.escape(self.lock_path())):
+        with self.assertRaisesRegex(core_bundle.LockError, re.escape(self.lock_path())):
             self.export(fake)
         self.assertEqual(fake.project_args, [])   # failed before fetching anything
         self.assertTrue(os.path.exists(self.lock_path()))

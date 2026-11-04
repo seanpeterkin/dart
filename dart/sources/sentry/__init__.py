@@ -276,10 +276,7 @@ class SentrySource(Source):
         sentry = client.Sentry()
         created = not os.path.lexists(out)
         os.makedirs(out, exist_ok=True)
-        try:
-            lock = core_bundle.acquire_lock(out, SOURCE_KEY)
-        except RuntimeError as e:   # core's lock is shared with Datadog; here it is a Sentry user error
-            raise SentryError(str(e)) from None
+        lock = core_bundle.acquire_lock(out, SOURCE_KEY)   # core.bundle.LockError is a SourceError
         try:
             _check_out(out)
             bundle = self._fetch(sentry, args)   # {relative path: data}; nothing in `out` touched yet

@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: errors-up-vs-last-hour
+spec:
+  groups:
+  - name: sentry
+    interval: 1m0s
+    rules:
+    - alert: Errors up vs last hour
+      expr: 100 * (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) / ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h))) > 0) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Errors up vs last hour
+        description: Errors up vs last hour
+        dash0-threshold-critical: '140'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: sentry
+        source_id: '14'
