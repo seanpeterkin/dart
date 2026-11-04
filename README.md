@@ -6,7 +6,7 @@ DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 das
 
 Sentry is in preview: `dart migrate sentry` converts Sentry metric monitors (static and percent-change detectors) to check rules, and reports dashboards, anomaly detectors, uptime and cron monitors, issue alerts and alert workflows for manual follow-up.
 
-**Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting.
+**Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting. For a less technical audience, `Dart-Visual-Guide-Datadog.html` explains a Datadog migration in diagrams (open it in a browser).
 
 ## Quick start
 
