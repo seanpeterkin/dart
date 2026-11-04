@@ -1,0 +1,8 @@
+# Written by dart. The YAML and *.tf files are meant to be committed; these are not.
+*-export/
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+.dart-convert-staging-*/

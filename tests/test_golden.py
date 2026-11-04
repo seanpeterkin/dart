@@ -1,7 +1,7 @@
 """
 Golden-file tests over `convert` output.
 
-Runs `dart convert` on the synthetic Datadog bundles in tests/fixtures/ and
+Runs `dart convert` on the synthetic Datadog and Sentry bundles in tests/fixtures/ and
 compares every written file and directory, byte for byte, with tests/golden/.
 
   python3 -m unittest discover -s tests -v                  # run
@@ -33,24 +33,26 @@ FIXTURES_MIN = os.path.join(ROOT, "tests", "fixtures", "datadog-minimal")
 GOLDEN = os.path.join(ROOT, "tests", "golden", "datadog")
 GOLDEN_VALIDATED = os.path.join(ROOT, "tests", "golden", "datadog-validated")
 GOLDEN_MIN = os.path.join(ROOT, "tests", "golden", "datadog-minimal")
+FIXTURES_SENTRY = os.path.join(ROOT, "tests", "fixtures", "sentry")
+GOLDEN_SENTRY = os.path.join(ROOT, "tests", "golden", "sentry")
 UPDATE = os.environ.get("UPDATE_GOLDEN") == "1"
 KEEP = ".gitkeep"  # git drops empty dirs; golden keeps them with this marker, tree() ignores it
 
 
 def _credential_key(k):
-    return k.startswith(("DD_", "DASH0_")) or k == "DART_ENV_FILE"
+    return k.startswith(("DD_", "DASH0_", "SENTRY_")) or k == "DART_ENV_FILE"
 
 
 def clean_env(**extra):
-    """os.environ without Datadog/Dash0 credentials or settings, plus extra."""
+    """os.environ without Datadog/Sentry/Dash0 credentials or settings, plus extra."""
     env = {k: v for k, v in os.environ.items() if not _credential_key(k)}
     env.update(extra)
     return env
 
 
-def run_convert(bundle, out, *flags, dataset="golden", env=None, dash0=None):
+def run_convert(bundle, out, *flags, dataset="golden", env=None, dash0=None, source="datadog"):
     """Run convert in-process with no .env loading, a clean environment and stdout swallowed."""
-    argv = ["convert", "datadog", "--bundle", bundle, "--out", out] + (["--dataset", dataset] if dataset else []) + list(flags)
+    argv = ["convert", source, "--bundle", bundle, "--out", out] + (["--dataset", dataset] if dataset else []) + list(flags)
     env = clean_env() if env is None else env
     patches = [mock.patch.dict(os.environ, env, clear=True),
                mock.patch.object(cli, "load_env", lambda *a, **k: None),
@@ -134,7 +136,8 @@ class FakeDash0:
         return self.SYNTHETICS[definition["metadata"]["name"]]
 
 
-class GoldenConvertTest(unittest.TestCase):
+class GoldenBase(unittest.TestCase):
+    """Convert into a temporary directory and compare with (or, under UPDATE_GOLDEN=1, rewrite) a golden tree."""
     maxDiff = None
 
     def setUp(self):
@@ -159,6 +162,8 @@ class GoldenConvertTest(unittest.TestCase):
             self.fail("convert output differs from golden "
                       "(rerun with UPDATE_GOLDEN=1 if the change is intended):\n" + "\n".join(diffs))
 
+
+class GoldenConvertTest(GoldenBase):
     def test_convert_matches_golden(self):
         self.assertGolden(GOLDEN, self._convert("out"))
 
@@ -219,6 +224,23 @@ class GoldenConvertTest(unittest.TestCase):
             for rel, data in got.items():
                 for n in needles:
                     self.assertNotIn(n, data or b"", f"{rel} contains a local path ({n.decode()})")
+
+
+class SentryGoldenTest(GoldenBase):
+    """tests/fixtures/sentry: one detector per conversion path (seanpeterkin/dart#14, phase C1)."""
+
+    def test_convert_matches_golden(self):
+        got = self._convert("out", FIXTURES_SENTRY, source="sentry")
+        if not UPDATE:
+            # the fixture must keep driving every path this golden is meant to pin
+            report = got["migration-report.md"].decode()
+            for needle in ("metric_issue/static", "metric_issue/dynamic", "metric_issue/percent", "(cron)",
+                           "(issue_stream)", "(workflow)", "uptime"):
+                self.assertIn(needle, report)
+            rules = b"".join(v for k, v in got.items() if k.startswith("check-rules/") and v).decode()
+            for needle in ("vector(0)", "5m0s", "dash0-enabled: 'false'", "dash0-threshold-critical: '1.6'"):
+                self.assertIn(needle, rules)
+        self.assertGolden(GOLDEN_SENTRY, got)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ import requests
 from dart.core import bundle as core_bundle
 
 from dart.sources.sentry import SOURCE
+from dart.sources.sentry.errors import SentryError
 
 MEMBERS = [
     {"id": "m2", "email": "zoe@example.com", "name": "Zoe", "role": "member", "teams": ["web", "backend"],
@@ -160,6 +161,10 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([d["id"] for d in self.load("workflows.json")], ["3", "20"])
         self.assertEqual([d["id"] for d in self.load("teams.json")], ["8", "40"])
 
+    def test_non_decimal_digits_sort_as_text(self):
+        from dart.sources.sentry import _id_key
+        self.assertEqual(sorted(["²", "10", "9", "b"], key=_id_key), ["9", "10", "b", "²"])
+
     def test_non_numeric_ids_sort_after_numeric(self):
         self.export(FakeClient(detectors=[{"id": "b"}, {"id": "10"}, {"id": "a"}, {"id": 9}]))
         self.assertEqual([d["id"] for d in self.load("detectors.json")], [9, "10", "a", "b"])
@@ -245,7 +250,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(os.listdir(os.path.join(self.out, "dashboards")), [])
 
     def test_unsafe_dashboard_id_refused_and_nothing_written(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaises(SentryError):
             self.export(FakeClient(dashboards=[{"id": "7", "title": "ok"}, {"id": "../evil", "title": "x"}]))
         self.assertEqual(os.listdir(self.tmp.name), [])   # no bundle, no evil.json, no leftover temp dir
 
@@ -270,7 +275,7 @@ class ExportTest(unittest.TestCase):
                 self.assert_failed_export_changes_nothing(requests.HTTPError, FakeClient(fail=method, **changed))
         with self.subTest(fails="dashboard id"):
             self.assert_failed_export_changes_nothing(
-                ValueError, FakeClient(stamp=2, dashboards=[{"id": "../evil", "title": "x"}]), "--no-detectors")
+                SentryError, FakeClient(stamp=2, dashboards=[{"id": "../evil", "title": "x"}]), "--no-detectors")
 
     def test_keyboard_interrupt_from_client_leaves_nothing_behind(self):
         self.assert_failed_export_changes_nothing(
@@ -397,7 +402,7 @@ class ExportTest(unittest.TestCase):
 
     def assert_refused_untouched(self, pattern, *argv):
         before = snapshot(self.out)
-        with self.assertRaisesRegex(ValueError, pattern):
+        with self.assertRaisesRegex(SentryError, pattern):
             self.export(FakeClient(), *argv)
         self.assertEqual(snapshot(self.out), before)
         self.assertEqual(self.staging_dirs(), [])
@@ -443,7 +448,7 @@ class ExportTest(unittest.TestCase):
         self.write_tree({"my-members.json": b"mine"}, root=self.tmp.name)
         os.remove(os.path.join(self.out, "members.json"))
         os.symlink(target, os.path.join(self.out, "members.json"))
-        with self.assertRaisesRegex(ValueError, "members.json"):
+        with self.assertRaisesRegex(SentryError, "members.json"):
             self.export(FakeClient(members=None))   # 403: would otherwise remove members.json
         self.assertTrue(os.path.islink(os.path.join(self.out, "members.json")))
         with open(target, "rb") as f:
@@ -456,7 +461,7 @@ class ExportTest(unittest.TestCase):
         self.write_tree({"old.json": b"mine"}, root=target)
         shutil.rmtree(os.path.join(self.out, "dashboards"))
         os.symlink(target, os.path.join(self.out, "dashboards"))
-        with self.assertRaisesRegex(ValueError, "dashboards"):
+        with self.assertRaisesRegex(SentryError, "dashboards"):
             self.export(FakeClient(), "--no-dashboards")
         self.assertTrue(os.path.islink(os.path.join(self.out, "dashboards")))
         self.assertEqual(snapshot(target), {"old.json": b"mine"})
@@ -470,7 +475,7 @@ class ExportTest(unittest.TestCase):
         before = snapshot(self.out)
         holder = core_bundle.acquire_lock(self.out, "sentry")   # a running export holds the lock
         fake = FakeClient()
-        with self.assertRaisesRegex(RuntimeError, re.escape(self.lock_path())):
+        with self.assertRaisesRegex(SentryError, re.escape(self.lock_path())):
             self.export(fake)
         self.assertEqual(fake.project_args, [])   # failed before fetching anything
         self.assertTrue(os.path.exists(self.lock_path()))
@@ -569,7 +574,7 @@ class ExportTest(unittest.TestCase):
 
     def test_unknown_project_slug_fails_and_writes_nothing(self):
         fake = FakeClient()
-        with self.assertRaisesRegex(ValueError, "nope"):
+        with self.assertRaisesRegex(SentryError, "nope"):
             self.export(fake, "--project", "backend", "--project", "nope")
         self.assertEqual((fake.project_args, os.listdir(self.tmp.name)), ([], []))
 
@@ -585,13 +590,89 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(self.load("export.json"),
                          {"version": 1, "source": "sentry", "filters": {"no_dashboards": True}})
 
-    def test_convert_not_yet_available(self):
-        with self.assertRaises(NotImplementedError):
-            SOURCE.convert(argparse.Namespace(), self.out)
-
-    def test_not_registered_yet(self):
+    def test_registered_and_cli_convert(self):
+        """Phase C1 registers Sentry: `dart convert sentry` runs, with no SENTRY_* credentials needed."""
         from dart import sources
-        self.assertNotIn("sentry", sources.SOURCES)
+        from test_golden import run_convert
+        self.assertIs(sources.SOURCES["sentry"], SOURCE)
+        self.export(FakeClient())
+        out = os.path.join(self.tmp.name, "converted")
+        run_convert(self.out, out, source="sentry")
+        with open(os.path.join(out, "migration-report.json")) as f:
+            report = json.load(f)
+        self.assertEqual(report["source"], "sentry")
+        self.assertEqual(sorted(a["id"] for a in report["alerts"]), ["10", "15", "20", "3", "9"])
+
+
+class CliExportErrorTest(unittest.TestCase):
+    """`dart export sentry`: every failure a user can fix is one `dart: error:` line, never a traceback."""
+    ENV = {"SENTRY_AUTH_TOKEN": "tok", "SENTRY_ORG": "acme", "SENTRY_BASE_URL": "https://de.sentry.io"}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, "bundle")
+
+    def fail_with(self, *argv, fake=None, session=None):
+        """The SystemExit message of `dart export sentry --out <out> argv`, with a FakeClient or a FakeSession."""
+        from dart import cli
+        from dart.sources.sentry import client as sentry_client
+        patches = [mock.patch.dict(os.environ, self.ENV, clear=True),
+                   mock.patch.object(cli, "load_env", lambda *a, **k: None),
+                   mock.patch.object(sentry_client, "BACKOFF", (0, 0, 0, 0))]
+        if fake is not None:
+            patches.append(mock.patch.object(sentry_client, "Sentry", return_value=fake))
+        if session is not None:
+            patches.append(mock.patch.object(sentry_client.requests, "Session", return_value=session))
+        with contextlib.ExitStack() as stack:
+            for p in patches:
+                stack.enter_context(p)
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            with self.assertRaises(SystemExit) as cm:
+                cli.main(["export", "sentry", "--out", self.out, *argv])
+        msg = str(cm.exception.code)
+        self.assertTrue(msg.startswith("dart: error: "), msg)
+        self.assertNotIn("\n", msg)
+        return msg
+
+    def test_unknown_project_slug(self):
+        self.assertIn("no Sentry project with slug nope", self.fail_with("--project", "nope", fake=FakeClient()))
+
+    def test_foreign_bundle_refused(self):
+        os.makedirs(self.out)
+        with open(os.path.join(self.out, ".dart-datadog-bundle"), "w") as f:
+            f.write("datadog\n")
+        self.assertIn("refusing to write a Sentry bundle", self.fail_with(fake=FakeClient()))
+
+    def test_unsafe_dashboard_id(self):
+        fake = FakeClient(dashboards=[{"id": "../evil", "title": "x"}])
+        self.assertIn("unexpected Sentry dashboard id", self.fail_with(fake=fake))
+
+    def test_busy_lock(self):
+        os.makedirs(self.out)
+        holder = core_bundle.acquire_lock(self.out, "sentry")
+        self.addCleanup(holder.release)
+        self.assertIn("another export", self.fail_with(fake=FakeClient()))
+
+    def test_http_errors_name_status_and_hint(self):
+        from test_sentry_client import FakeResponse, FakeSession
+        cases = [(FakeSession(FakeResponse(401)), ("401", "SENTRY_AUTH_TOKEN is invalid or expired")),
+                 (FakeSession(FakeResponse(403)), ("403", "lacks the project:read scope")),
+                 (FakeSession(FakeResponse(500)), ("Sentry 500 on",)),
+                 (FakeSession(*[FakeResponse(503) for _ in range(5)]), ("Sentry 503", "after 5 attempts"))]
+        for session, needles in cases:
+            with self.subTest(needles[0]):
+                msg = self.fail_with(session=session)
+                for n in needles:
+                    self.assertIn(n, msg)
+                self.assertNotIn("tok", msg.replace("token", ""))   # the token itself is never shown
+
+    def test_unreachable_sentry(self):
+        class Down:
+            def get(self, url, **kw):
+                raise requests.ConnectionError(f"Max retries exceeded with url: {url}")
+        self.assertIn("cannot reach Sentry", self.fail_with(session=Down()))
 
 
 if __name__ == "__main__":

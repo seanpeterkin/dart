@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: web-failure-rate
+spec:
+  groups:
+  - name: sentry
+    interval: 1m0s
+    rules:
+    - alert: Web failure rate
+      expr: sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_span_status_code="ERROR"}[5m])) / sum (increase({otel_metric_name="dash0.spans", service_name="web"}[5m])) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Web failure rate
+        description: Web failure rate
+        dash0-threshold-critical: '0.05'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: sentry
+        source_id: '10'

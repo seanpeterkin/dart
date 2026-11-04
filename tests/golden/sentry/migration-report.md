@@ -1,0 +1,113 @@
+# Sentry → Dash0 migration report
+
+| | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
+|---|---|---|---|---|
+| Dashboards | 0 | | | |
+| Widgets | 0 | 0 | 0 | 0 |
+| Alerts | 16 | 0 | 6 | 10 |
+| Synthetic tests | 1 | 0 | 0 | 1 |
+
+Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
+
+## Notification channels
+
+None found in alert workflows.
+
+## Alerts → check rules
+
+### 🟡 API p95 latency
+Sentry (metric_issue/static): `events_analytics_platform: p95(span.duration) | environment:prod over 15m`  
+Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="backend", deployment_environment_name="prod"}[15m]))) > $__threshold` 
+- assumed service.name = project slug `backend`
+- threshold 1600 ms → 1.6 s
+- threshold 250 ms → 0.25 s
+
+### 🟡 Web failure rate
+Sentry (metric_issue/static): `events_analytics_platform: failure_rate() over 5m`  
+Dash0: `sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_span_status_code="ERROR"}[5m])) / sum (increase({otel_metric_name="dash0.spans", service_name="web"}[5m])) > $__threshold` 
+- Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR
+- assumed service.name = project slug `web`
+- resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
+
+### 🟡 Orders too quiet
+Sentry (metric_issue/static): `events_analytics_platform: count() | environment:prod over 1h`  
+Dash0: `((sum (increase({otel_metric_name="dash0.spans", service_name="backend", deployment_environment_name="prod"}[1h]))) or vector(0)) < $__threshold` 
+- assumed service.name = project slug `backend`
+
+### 🟡 Slow batch jobs
+Sentry (metric_issue/static): `events_analytics_platform: avg(span.duration) | environment:prod over 4h`  
+Dash0: `histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", service_name="backend", deployment_environment_name="prod"}[4h]))) > $__threshold` 
+- assumed service.name = project slug `backend`
+- threshold 3000 ms → 3 s
+- disabled in Sentry
+- evaluation interval raised to 5m (Dash0 requires it for windows over 70m)
+
+### 🔴 Error anomaly
+Sentry (metric_issue/dynamic): `events: count() | environment:prod over 15m`  
+Dash0: `sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="backend", deployment_environment_name="prod"}[15m]))` 
+- Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
+- assumed service.name = project slug `backend`
+- Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created
+
+### 🔴 Errors up vs last hour
+Sentry (metric_issue/percent): `events: count() over 10m`  
+Dash0: `100 * ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) - (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h)))) / (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h)))` 
+- Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
+- assumed service.name = project slug `web`
+- percent change against 1h earlier, Sentry conditions HIGH > 40: whether `comparison` is the change in percent or Sentry's 100±X form is unconfirmed (seanpeterkin/dart#14 Q1); change expression kept, no rule created
+
+### 🟡 Web error logs
+Sentry (metric_issue/static): `events_analytics_platform: count() | severity:error environment:staging over 10m`  
+Dash0: `sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range="ERROR", service_name="web", deployment_environment_name="staging"}[10m])) > $__threshold` 
+- Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR
+- assumed service.name = project slug `web`
+- Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition)
+
+### 🔴 Users hitting errors
+Sentry (metric_issue/static): `events: count_unique(user) over 1h`  
+- Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
+- aggregate `count_unique(user)` not supported on Sentry errors
+- query not translatable; no rule created
+
+### 🔴 Deleted project latency
+Sentry (metric_issue/static): `events_analytics_platform: p50(span.duration) over 15m`  
+- project 99 not in projects.json
+
+### 🔴 nightly-billing
+Sentry (cron): `crontab 0 2 * * *`  
+- Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry
+
+### 🔴 Error Monitor
+Sentry (error): ``  
+- Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
+
+### 🔴 Issue Stream
+Sentry (issue_stream): ``  
+- Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
+
+### 🔴 App size
+Sentry (preprod_size_analysis): ``  
+- Sentry detector type `preprod_size_analysis` has no Dash0 equivalent
+
+### 🟡 Web request rate
+Sentry (metric_issue/static): `events_analytics_platform: epm() | environment:staging over 1m`  
+Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", deployment_environment_name="staging"}[1m])) > $__threshold` 
+- assumed service.name = project slug `web`
+- Sentry LOW threshold 300 not carried over (Dash0 has two levels)
+- resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
+
+### 🔴 Page backend on-call
+Sentry (workflow): ``  
+- alert workflows and their notifications are converted in a later release
+
+### 🔴 New issues in backend
+Sentry (workflow): ``  
+- alert workflows and their notifications are converted in a later release
+
+## Synthetic tests → synthetic checks
+
+| Test | Sentry type | Status | Dash0 schedule | Test run in Dash0 | Notes |
+|---|---|---|---|---|---|
+| Web health | uptime | 🔴 |  |  | uptime conversion not available yet |
+
+## Dashboards

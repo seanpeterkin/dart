@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders-too-quiet
+spec:
+  groups:
+  - name: sentry
+    interval: 1m0s
+    rules:
+    - alert: Orders too quiet
+      expr: ((sum (increase({otel_metric_name="dash0.spans", service_name="backend", deployment_environment_name="prod"}[1h]))) or vector(0)) < $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Orders too quiet
+        description: Orders too quiet
+        dash0-threshold-critical: '10'
+        dash0-enabled: 'true'
+        dash0-threshold-degraded: '20'
+      labels:
+        migrated_from: sentry
+        source_id: '11'
