@@ -13,16 +13,17 @@ import time
 import requests
 import yaml
 
+from ...core.assets import seconds
 from ...core.dash0 import Dash0
 from ...core.validate import needs_credentials
 from .client import Datadog
-from .monitors import _LOG_MON, _METRIC_MON, _secs, window
+from .monitors import _LOG_MON, _METRIC_MON, window
 
 ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg", "percentile": "avg"}
 
 
 def _dd_metric(dd, expr, tagg, win):
-    secs = _secs(win)
+    secs = seconds(win)
     method = ROLLUP[tagg]
     # one rollup bucket covering the monitor window
     q = re.sub(r"(\{[^}]*\}(?:\s*by\s*\{[^}]*\})?)((?:\.\w+\([^()]*\))*)",
@@ -50,7 +51,7 @@ def _dd_logs(dd, q):
     chain = dict(re.findall(r'\.(\w+)\(([^)]*)\)', m.group("chain")))
     win = chain.get("last", '"5m"').strip('"')
     groups = [g.strip().strip('"') for g in chain.get("by", "").split(",") if g.strip().strip('"')]
-    secs = _secs(win)
+    secs = seconds(win)
     end = _aligned(60)
     body = {"compute": [{"aggregation": "count", "type": "total"}],
             "filter": {"from": str((end - secs) * 1000), "to": str(end * 1000), "query": m.group("q").replace('\\"', '"')},

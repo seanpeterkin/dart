@@ -57,7 +57,7 @@ def convert_message(msg, mapping, warning=None):
     text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", text)       # {{#is_alert}} {{/is_warning}} ...
     text = re.sub(r"\{\{\s*value\s*\}\}", '{{ $value | printf "%.2f" }}', text)
     text = re.sub(r"\{\{\s*threshold\s*\}\}", "{{ $__threshold }}", text)
-    text = re.sub(r"\{\{\s*warn_threshold\s*\}\}", _num(warning) if warning is not None else "the warning threshold", text)
+    text = re.sub(r"\{\{\s*warn_threshold\s*\}\}", assets.number(warning) if warning is not None else "the warning threshold", text)
 
     def tag(m):
         key = m.group(1)
@@ -123,7 +123,7 @@ class MonitorConverter:
             summary=convert_message(name, self.mapping) or plain_name(name),
             description=(convert_message(mon.get("message"), self.mapping, warn)
                          or convert_message(name, self.mapping) or plain_name(name)),
-            critical=_num(crit), degraded=_num(warn) if warn is not None else None,
+            critical=assets.number(crit), degraded=assets.number(warn) if warn is not None else None,
             labels=labels, source_id=mon.get("id", ""),
             review_notes=list(entry["notes"]) if status == "manual" else None)
         entry["notes"].extend(adjustments)
@@ -174,17 +174,6 @@ class MonitorConverter:
         sel = logs_selector(m.group("q").replace('\\"', '"'), self.mapping, notes)
         by = f" by ({', '.join(groups)})" if groups else ""
         return f"sum{by} (increase({sel}[{win}]))", m.group("cmp"), notes, status
-
-
-def _secs(d):
-    return int(d[:-1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[d[-1]]
-
-
-def _num(v):
-    if v is None:
-        return None
-    f = float(v)
-    return str(int(f)) if f.is_integer() else str(f)
 
 
 def _unsupported_reason(t):

@@ -80,7 +80,7 @@ Every push to `main` and every pull request runs the CI workflow. Its `All check
 | Unit tests | Python 3.10, 3.12 and 3.13, installed against `constraints.txt` |
 | Lint | `ruff check --select F,E9,B,PLE` |
 | Every query parses | `tests/tools/to_prom_rules.py` turns the goldens and a fresh convert into one rules file; `promtool check rules` parses every check rule and dashboard query |
-| Convert is deterministic | `tests/tools/check_determinism.py`: three converts (two hash seeds, one shuffled bundle) must be byte-identical |
+| Convert is deterministic | `tests/tools/check_determinism.py`: three converts (two hash seeds, one shuffled bundle) must be byte-identical, for every directory under `tests/fixtures/` (so each must be a bundle with `export.json` or legacy files) |
 | Generated Terraform validates | `terraform fmt -check` and `terraform validate` on the smoke convert and every golden module |
 | Guide PDF is current | `tests/tools/check_guide_pdf.py`: the hash stamped into `GUIDE.pdf` matches `GUIDE.md` |
 | Pull request hygiene | No `.claude/`, `CLAUDE.md`, `.env`, `*.tfvars`, state, `dash0/` or `*-export/` in the diff; a `## Golden changes` section when goldens change; conventional PR title (advisory) |
