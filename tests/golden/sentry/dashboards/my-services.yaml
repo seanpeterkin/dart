@@ -1,0 +1,89 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: my-services
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+  labels:
+    migrated-from: sentry
+    source-id: '20'
+spec:
+  display:
+    name: My services
+    description: Migrated from Sentry dashboard 20.
+  duration: 1h
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/log-volume'
+        x: 0
+        y: 0
+        width: 24
+        height: 6
+      - content:
+          $ref: '#/spec/panels/failure-rate'
+        x: 0
+        y: 6
+        width: 8
+        height: 3
+      - content:
+          $ref: '#/spec/panels/legacy'
+        x: 8
+        y: 6
+        width: 8
+        height: 6
+  panels:
+    log-volume:
+      kind: Panel
+      spec:
+        display:
+          name: Log volume
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+            visual:
+              display: bar
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|WARN", deployment_environment_name=~"prod|staging"}[$__interval]))
+                seriesNameFormat: logs
+    failure-rate:
+      kind: Panel
+      spec:
+        display:
+          name: Failure rate
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            format:
+              unit: decimal
+              shortValues: true
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging"}[$__range]))
+    legacy:
+      kind: Panel
+      spec:
+        display:
+          name: Legacy
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Sentry widget not migrated.**
+
+
+              - displayType missing from export'

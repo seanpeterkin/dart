@@ -1,0 +1,185 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: logs-and-leftovers
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+  labels:
+    migrated-from: sentry
+    source-id: '12'
+spec:
+  display:
+    name: Logs and leftovers
+    description: Migrated from Sentry dashboard 12.
+  duration: 7d
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/error-logs'
+        x: 0
+        y: 0
+        width: 24
+        height: 9
+      - content:
+          $ref: '#/spec/panels/routes-by-volume'
+        x: 0
+        y: 9
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/top-routes'
+        x: 12
+        y: 9
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/unresolved-issues'
+        x: 0
+        y: 15
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/browsers'
+        x: 12
+        y: 15
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/unique-users'
+        x: 0
+        y: 21
+        width: 8
+        height: 3
+      - content:
+          $ref: '#/spec/panels/release-crash-free'
+        x: 0
+        y: 24
+        width: 8
+        height: 6
+  panels:
+    error-logs:
+      kind: Panel
+      spec:
+        display:
+          name: Error logs
+        plugin:
+          kind: LogTable
+          spec:
+            activeColumns:
+            - key: otel.log.time
+              label: Time
+              colSize: min-content
+            - key: otel.log.severity.range
+              label: Level
+              colSize: min-content
+            - key: service.name
+              label: Service
+              colSize: min-content
+            - key: otel.log.body
+              label: Message
+            filters:
+            - key: otel.log.severity.range
+              operator: is
+              value: ERROR
+            - key: otel.log.body
+              operator: contains
+              value: timeout
+            - key: service.version
+              operator: is
+              value: backend@1.4.0
+            showAttributePreview: true
+            sort:
+              sortField: otel.log.time
+              sortDirection: desc
+    routes-by-volume:
+      kind: Panel
+      spec:
+        display:
+          name: Routes by volume
+        plugin:
+          kind: TimeSeriesTable
+          spec: {}
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum by (http_route) (increase({otel_metric_name="dash0.spans", service_version="backend@1.4.0"}[$__range]))
+                seriesNameFormat: '{{http_route}}'
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_avg(sum by (http_route) (rate({otel_metric_name="dash0.spans.red", service_version="backend@1.4.0"}[$__range])))
+                seriesNameFormat: '{{http_route}}'
+    top-routes:
+      kind: Panel
+      spec:
+        display:
+          name: Top routes
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: topk(3, sum by (http_route) (increase({otel_metric_name="dash0.spans", service_version="backend@1.4.0"}[$__interval])))
+                seriesNameFormat: '{{http_route}}'
+    unresolved-issues:
+      kind: Panel
+      spec:
+        display:
+          name: Unresolved issues
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Sentry widget not migrated.**
+
+
+              - Sentry widget type `issue` has no Dash0 equivalent'
+    browsers:
+      kind: Panel
+      spec:
+        display:
+          name: Browsers
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Sentry widget not migrated.**
+
+
+              - Sentry display type `wheel` has no Dash0 panel'
+    unique-users:
+      kind: Panel
+      spec:
+        display:
+          name: Unique users
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Sentry widget not migrated.**
+
+
+              - aggregate `count_unique(user)` not supported'
+    release-crash-free:
+      kind: Panel
+      spec:
+        display:
+          name: Release crash-free
+        plugin:
+          kind: Markdown
+          spec:
+            text: '**Sentry widget not migrated.**
+
+
+              - Sentry widget type `metrics` has no Dash0 equivalent'

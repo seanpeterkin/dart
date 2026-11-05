@@ -2,8 +2,8 @@
 
 | | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
 |---|---|---|---|---|
-| Dashboards | 0 | | | |
-| Widgets | 0 | 0 | 0 | 0 |
+| Dashboards | 3 | | | |
+| Widgets | 17 | 1 | 11 | 5 |
 | Alerts | 15 | 0 | 7 | 8 |
 | Synthetic tests | 5 | 0 | 4 | 1 |
 
@@ -141,3 +141,86 @@ Sentry (workflow)
 | Staging health | uptime | 🟡 | every 30m from us-north-virginia |  | Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry environment `staging` not carried over (Dash0 synthetic checks have no environment)<br>disabled in Sentry<br>no Sentry alert connected, so no notification channel |
 
 ## Dashboards
+
+### Backend overview  →  `dashboards/backend-overview.yaml`
+| Widget | Type | Status | Notes |
+|---|---|---|---|
+| Requests and p95 | spans/line | 🟡  | Sentry span.op `http.server` inferred from OTel span kind and attributes<br>assumed service.name = project slug `backend`; assumed service.name = project slug `web`<br>durations (seconds) and other values share one axis; no unit set |
+| Latency by route | spans/line | 🟡  | Sentry transactions (segment spans) approximated as SERVER spans<br>`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics<br>assumed service.name = project slug `backend`; assumed service.name = project slug `web`<br>Sentry charts only the top 3 groups (ranked over the whole range, the rest as Other); Dash0 shows every group |
+| Errors by type | error-events/bar | 🟡  | Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed<br>Sentry `error.type` mapped to the span event attribute exception.type<br>assumed service.name = project slug `backend`; assumed service.name = project slug `web`<br>Sentry charts only the top 5 groups (ranked over the whole range, the rest as Other); Dash0 shows every group |
+| p95 latency | spans/big_number | 🟡  | assumed service.name = project slug `backend`; assumed service.name = project slug `web` |
+| Throughput | spans/area | 🟡  | assumed service.name = project slug `backend`; assumed service.name = project slug `web`<br>Sentry area chart shown as lines |
+| Runbook | text | ✅  |  |
+| Slow transactions | transaction-like/line | 🟡  | Sentry transactions (segment spans) approximated as SERVER spans<br>assumed service.name = project slug `backend`; assumed service.name = project slug `web` |
+
+<details><summary>Query translations</summary>
+
+- **Requests and p95**  
+  Sentry: `count() | span.op:http.server`  
+  Dash0: `sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+- **Requests and p95**  
+  Sentry: `p95(span.duration) | span.op:http.server`  
+  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+- **Latency by route**  
+  Sentry: `p95(span.duration) | is_transaction:true by http.route`  
+  Dash0: `histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+- **Errors by type**  
+  Sentry: `count() by error.type`  
+  Dash0: `sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+- **p95 latency**  
+  Sentry: `p95(span.duration)`  
+  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"backend|web", deployment_environment_name="prod"}[$__range])))`
+- **Throughput**  
+  Sentry: `epm()`  
+  Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+- **Slow transactions**  
+  Sentry: `avg(transaction.duration)`  
+  Dash0: `histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+
+</details>
+
+### Logs and leftovers  →  `dashboards/logs-and-leftovers.yaml`
+| Widget | Type | Status | Notes |
+|---|---|---|---|
+| Error logs | logs/table | 🟡  | Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR<br>full-text search "timeout" kept as a body `contains` filter<br>Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)<br>Sentry columns trace not carried over; Dash0 shows time, level, service and body |
+| Routes by volume | spans/table | 🟡  | Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)<br>`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics<br>Sentry table shown as one row per series with its value over the range (Sentry's sort and row limit not carried over) |
+| Top routes | spans/top_n | 🟡  | Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)<br>`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics<br>top-N per step, not over the range |
+| Unresolved issues | issue/table | 🔴  | Sentry widget type `issue` has no Dash0 equivalent |
+| Browsers | spans/wheel | 🔴  | Sentry display type `wheel` has no Dash0 panel |
+| Unique users | spans/big_number | 🔴  | aggregate `count_unique(user)` not supported |
+| Release crash-free | metrics/line | 🔴  | Sentry widget type `metrics` has no Dash0 equivalent |
+
+<details><summary>Query translations</summary>
+
+- **Error logs**  
+  Sentry: `logs: (severity:error timeout) (release:["backend@1.4.0"])`  
+  Dash0: `LogTable filters: [{'key': 'otel.log.severity.range', 'operator': 'is', 'value': 'ERROR'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}, {'key': 'service.version', 'operator': 'is', 'value': 'backend@1.4.0'}]`
+- **Routes by volume**  
+  Sentry: `count() | release:["backend@1.4.0"] by http.route`  
+  Dash0: `sum by (http_route) (increase({otel_metric_name="dash0.spans", service_version="backend@1.4.0"}[$__range]))`
+- **Routes by volume**  
+  Sentry: `avg(span.duration) | release:["backend@1.4.0"] by http.route`  
+  Dash0: `histogram_avg(sum by (http_route) (rate({otel_metric_name="dash0.spans.red", service_version="backend@1.4.0"}[$__range])))`
+- **Top routes**  
+  Sentry: `count() | release:["backend@1.4.0"] by http.route`  
+  Dash0: `topk(3, sum by (http_route) (increase({otel_metric_name="dash0.spans", service_version="backend@1.4.0"}[$__interval])))`
+
+</details>
+
+### My services  →  `dashboards/my-services.yaml`
+| Widget | Type | Status | Notes |
+|---|---|---|---|
+| Log volume | logs/bar | 🟡  | Sentry "My Projects" filter depends on the viewer; no service filter applied<br>Sentry log severity `error,warning` (free text) mapped to Dash0 severity range ERROR,WARN |
+| Failure rate | spans/big_number | 🟡  | Sentry "My Projects" filter depends on the viewer; no service filter applied<br>Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR |
+| Legacy | spans/None | 🔴  | displayType missing from export |
+
+<details><summary>Query translations</summary>
+
+- **Log volume**  
+  Sentry: `count() | severity:[error,warning]`  
+  Dash0: `sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|WARN", deployment_environment_name=~"prod|staging"}[$__interval]))`
+- **Failure rate**  
+  Sentry: `failure_rate()`  
+  Dash0: `sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging"}[$__range]))`
+
+</details>

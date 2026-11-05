@@ -373,7 +373,8 @@ class SentrySource(Source):
 
     # ----------------------------------------------------------------- convert
     def convert(self, args, bundle):
-        """Detectors -> check rules (uptime: synthetic checks); everything else is reported for review.
+        """Dashboards -> Perses dashboards; detectors -> check rules (uptime: synthetic checks); everything
+        else is reported for review.
         The export.json stamp is compared before and after reading, so a bundle an export published into
         meanwhile is refused instead of converted half old, half new."""
         from .detectors import ISSUE, Ctx, alerts, convert_detector, link_alerts, workflow_entry, workflow_role
@@ -391,11 +392,21 @@ class SentrySource(Source):
             for slug in sorted(set(opts.project_map) - {p.get("slug") for p in projects or []}):
                 if projects is not None:
                     result.messages.append(f"--project-map: project `{slug}` is not in projects.json; unused")
+        ctx = Ctx(self.info, opts, projects)
         ddir = os.path.join(bundle, DASHBOARDS)
-        if not filters.get("no_dashboards") and os.path.isdir(ddir):
-            n = sum(1 for name in os.listdir(ddir) if name.endswith(".json"))
-            if n:
-                result.messages.append(f"{n} dashboards not converted yet (Sentry dashboards land in a later release)")
+        if filters.get("no_dashboards"):
+            result.messages.append("dashboards were not exported (--no-dashboards); none converted")
+        elif not os.path.isdir(ddir):   # export always creates it, so its absence is a damaged bundle
+            result.messages.append(f"{DASHBOARDS}/ missing from the bundle; no dashboards converted (run export "
+                                   "again)")
+        else:
+            from .dashboards import convert_dashboard
+            for name in sorted((n for n in os.listdir(ddir) if n.endswith(".json")), key=lambda n: _id_key(n[:-5])):
+                path = os.path.join(ddir, name)
+                doc = _load_json(path)
+                if not isinstance(doc, dict):
+                    raise SourceError(f"{path} is not a dashboard object; run `dart export {SOURCE_KEY}` again")
+                result.dashboards.append(convert_dashboard(dict(doc, id=doc.get("id", name[:-5])), ctx))
         if filters.get("project"):
             slugs = ", ".join(filters["project"]["slugs"])
             result.messages.append(f"export limited to projects {slugs} (--project): other projects' monitors and "
@@ -411,7 +422,6 @@ class SentrySource(Source):
                 if doc is None:
                     result.messages.append(f"{name} not in the bundle (the token lacked {scope}): email actions "
                                            "to users and teams are unresolved")
-            ctx = Ctx(self.info, opts, projects)
             al = alerts(detectors, workflows, members, teams)
             for det in sorted(detectors, key=lambda d: _id_key(d.get("id"))):
                 kind, asset = convert_detector(det, ctx)

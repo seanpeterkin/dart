@@ -144,9 +144,10 @@ _SPAN_STATUS_ERRORS = ("internal_error", "invalid_argument", "deadline_exceeded"
 
 
 def environment_filter(env) -> Tuple[Filter, Optional[str]]:
-    """A detector's `environment` as the filter (and note) an `environment:<env>` search term gives."""
+    """A detector's `environment` (or a dashboard's list of them) as the filter (and note) an
+    `environment:<env>` search term gives."""
     otel, _, note = _SIMPLE["environment"]
-    return Filter(otel, "is", (env,)), note
+    return Filter(otel, "is", (env,) if isinstance(env, str) else tuple(env)), note
 
 
 def _no_equivalent(key):

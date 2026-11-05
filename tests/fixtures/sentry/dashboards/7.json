@@ -1,0 +1,310 @@
+{
+  "environment": [
+    "prod"
+  ],
+  "expired": false,
+  "filters": {},
+  "id": "7",
+  "period": "24h",
+  "permissions": null,
+  "prebuiltId": null,
+  "projects": [
+    1,
+    2
+  ],
+  "queryPriority": "normal",
+  "title": "Backend overview",
+  "widgets": [
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "line",
+      "id": "101",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 0,
+        "y": 0
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()",
+            "p95(span.duration)"
+          ],
+          "columns": [],
+          "conditions": "span.op:http.server",
+          "fieldAliases": [],
+          "fields": [
+            "count()",
+            "p95(span.duration)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "api",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "101"
+        }
+      ],
+      "thresholds": null,
+      "title": "Requests and p95",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "line",
+      "id": "102",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 3,
+        "y": 0
+      },
+      "legendType": null,
+      "limit": 3,
+      "queries": [
+        {
+          "aggregates": [
+            "p95(span.duration)"
+          ],
+          "columns": [
+            "http.route"
+          ],
+          "conditions": "is_transaction:true",
+          "fieldAliases": [],
+          "fields": [
+            "http.route",
+            "p95(span.duration)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "102"
+        }
+      ],
+      "thresholds": null,
+      "title": "Latency by route",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "bar",
+      "id": "103",
+      "interval": "5m",
+      "layout": {
+        "h": 3,
+        "minH": 2,
+        "w": 4,
+        "x": 0,
+        "y": 2
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()"
+          ],
+          "columns": [
+            "error.type"
+          ],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "error.type",
+            "count()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "103"
+        }
+      ],
+      "thresholds": null,
+      "title": "Errors by type",
+      "widgetType": "error-events"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "big_number",
+      "id": "104",
+      "interval": "5m",
+      "layout": {
+        "h": 1,
+        "minH": 1,
+        "w": 2,
+        "x": 4,
+        "y": 2
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()",
+            "p95(span.duration)"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "count()",
+            "p95(span.duration)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": 1,
+          "transformations": {},
+          "widgetId": "104"
+        }
+      ],
+      "thresholds": null,
+      "title": "p95 latency",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "area",
+      "id": "105",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 2,
+        "x": 4,
+        "y": 3
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "epm()"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "epm()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "105"
+        }
+      ],
+      "thresholds": null,
+      "title": "Throughput",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": "## On call\n\nCheck the **checkout** service first.",
+      "displayType": "text",
+      "id": "106",
+      "interval": "5m",
+      "layout": {
+        "h": 1,
+        "minH": 1,
+        "w": 6,
+        "x": 0,
+        "y": 5
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [],
+      "thresholds": null,
+      "title": "Runbook",
+      "widgetType": null
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "7",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "line",
+      "id": "107",
+      "interval": "5m",
+      "layout": null,
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "avg(transaction.duration)"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "avg(transaction.duration)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "107"
+        }
+      ],
+      "thresholds": null,
+      "title": "Slow transactions",
+      "widgetType": "transaction-like"
+    }
+  ]
+}
