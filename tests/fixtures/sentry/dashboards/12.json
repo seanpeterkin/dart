@@ -1,0 +1,336 @@
+{
+  "environment": [],
+  "expired": false,
+  "filters": {
+    "release": [
+      "backend@1.4.0"
+    ]
+  },
+  "id": "12",
+  "period": "7d",
+  "permissions": null,
+  "prebuiltId": null,
+  "projects": [
+    -1
+  ],
+  "queryPriority": "normal",
+  "title": "Logs and leftovers",
+  "widgets": [
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "table",
+      "id": "201",
+      "interval": "5m",
+      "layout": {
+        "h": 3,
+        "minH": 2,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [],
+          "columns": [],
+          "conditions": "severity:error timeout",
+          "fieldAliases": [],
+          "fields": [
+            "timestamp",
+            "message",
+            "severity",
+            "trace"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "201"
+        }
+      ],
+      "thresholds": null,
+      "title": "Error logs",
+      "widgetType": "logs"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "table",
+      "id": "202",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 0,
+        "y": 3
+      },
+      "legendType": null,
+      "limit": 10,
+      "queries": [
+        {
+          "aggregates": [
+            "count()",
+            "avg(span.duration)"
+          ],
+          "columns": [
+            "http.route"
+          ],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "http.route",
+            "count()",
+            "avg(span.duration)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "-count()",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "202"
+        }
+      ],
+      "thresholds": null,
+      "title": "Routes by volume",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "top_n",
+      "id": "203",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 3,
+        "y": 3
+      },
+      "legendType": null,
+      "limit": 3,
+      "queries": [
+        {
+          "aggregates": [
+            "count()"
+          ],
+          "columns": [
+            "http.route"
+          ],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "http.route",
+            "count()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "203"
+        }
+      ],
+      "thresholds": null,
+      "title": "Top routes",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "table",
+      "id": "204",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 0,
+        "y": 5
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [],
+          "columns": [
+            "assignee",
+            "title"
+          ],
+          "conditions": "is:unresolved",
+          "fieldAliases": [],
+          "fields": [
+            "assignee",
+            "title"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "204"
+        }
+      ],
+      "thresholds": null,
+      "title": "Unresolved issues",
+      "widgetType": "issue"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "wheel",
+      "id": "205",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 3,
+        "x": 3,
+        "y": 5
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()"
+          ],
+          "columns": [
+            "browser.name"
+          ],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "browser.name",
+            "count()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "205"
+        }
+      ],
+      "thresholds": null,
+      "title": "Browsers",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "big_number",
+      "id": "206",
+      "interval": "5m",
+      "layout": {
+        "h": 1,
+        "minH": 1,
+        "w": 2,
+        "x": 0,
+        "y": 7
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count_unique(user)"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "count_unique(user)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "206"
+        }
+      ],
+      "thresholds": null,
+      "title": "Unique users",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "12",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "line",
+      "id": "207",
+      "interval": "5m",
+      "layout": null,
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "crash_free_rate(session)"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "crash_free_rate(session)"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "207"
+        }
+      ],
+      "thresholds": null,
+      "title": "Release crash-free",
+      "widgetType": "metrics"
+    }
+  ]
+}

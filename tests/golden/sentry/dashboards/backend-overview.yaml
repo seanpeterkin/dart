@@ -1,0 +1,199 @@
+apiVersion: perses.dev/v1alpha1
+kind: PersesDashboard
+metadata:
+  name: backend-overview
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+  labels:
+    migrated-from: sentry
+    source-id: '7'
+spec:
+  display:
+    name: Backend overview
+    description: Migrated from Sentry dashboard 7.
+  duration: 24h
+  layouts:
+  - kind: Grid
+    spec:
+      items:
+      - content:
+          $ref: '#/spec/panels/requests-and-p95'
+        x: 0
+        y: 0
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/latency-by-route'
+        x: 12
+        y: 0
+        width: 12
+        height: 6
+      - content:
+          $ref: '#/spec/panels/errors-by-type'
+        x: 0
+        y: 6
+        width: 16
+        height: 9
+      - content:
+          $ref: '#/spec/panels/p95-latency'
+        x: 16
+        y: 6
+        width: 8
+        height: 3
+      - content:
+          $ref: '#/spec/panels/throughput'
+        x: 16
+        y: 9
+        width: 8
+        height: 6
+      - content:
+          $ref: '#/spec/panels/runbook'
+        x: 0
+        y: 15
+        width: 24
+        height: 3
+      - content:
+          $ref: '#/spec/panels/slow-transactions'
+        x: 0
+        y: 18
+        width: 8
+        height: 6
+  panels:
+    requests-and-p95:
+      kind: Panel
+      spec:
+        display:
+          name: Requests and p95
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+                seriesNameFormat: api
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))
+                seriesNameFormat: api
+    latency-by-route:
+      kind: Panel
+      spec:
+        display:
+          name: Latency by route
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+            yAxis:
+              format:
+                unit: seconds
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))
+                seriesNameFormat: '{{http_route}}'
+    errors-by-type:
+      kind: Panel
+      spec:
+        display:
+          name: Errors by type
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+            visual:
+              display: bar
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+                seriesNameFormat: '{{exception_type}}'
+    p95-latency:
+      kind: Panel
+      spec:
+        display:
+          name: p95 latency
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            format:
+              unit: seconds
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"backend|web", deployment_environment_name="prod"}[$__range])))
+    throughput:
+      kind: Panel
+      spec:
+        display:
+          name: Throughput
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: 60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+    runbook:
+      kind: Panel
+      spec:
+        display:
+          name: Runbook
+        plugin:
+          kind: Markdown
+          spec:
+            text: '## On call
+
+
+              Check the **checkout** service first.'
+    slow-transactions:
+      kind: Panel
+      spec:
+        display:
+          name: Slow transactions
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+            yAxis:
+              format:
+                unit: seconds
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))

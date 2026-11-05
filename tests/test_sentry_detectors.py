@@ -500,17 +500,29 @@ class ConvertBundleTest(unittest.TestCase):
         self.assertEqual((r.check_rules, r.synthetic_checks), ([], []))
         self.assertTrue(any("--no-detectors" in m for m in r.messages), r.messages)
 
-    def test_dashboards_and_project_filter_messages(self):
+    def test_dashboards_converted_and_project_filter_message(self):
         with bundle_copy() as b:
-            os.makedirs(os.path.join(b, "dashboards"))
-            for i in ("7", "12"):
+            for name in os.listdir(os.path.join(b, "dashboards")):
+                os.remove(os.path.join(b, "dashboards", name))
+            for i in ("12", "7"):
                 with open(os.path.join(b, "dashboards", f"{i}.json"), "w") as f:
-                    json.dump({"id": i}, f)
+                    json.dump({"id": i, "title": f"dashboard {i}", "projects": [-1], "widgets": []}, f)
             edit_json(os.path.join(b, "export.json"),
                       lambda d: dict(d, filters={"project": {"slugs": ["backend", "web"], "ids": ["1", "2"]}}))
             r = run(b)
-        self.assertIn("2 dashboards not converted yet", " ".join(r.messages))
+        self.assertEqual([a.source_id for a in r.dashboards], ["7", "12"])   # numeric order, not "12" < "7"
+        self.assertFalse(any("not converted" in m for m in r.messages), r.messages)
         self.assertIn("backend, web", " ".join(r.messages))
+
+    def test_dashboards_dir_missing_or_not_exported_is_said(self):
+        with bundle_copy() as b:
+            shutil.rmtree(os.path.join(b, "dashboards"))
+            missing = run(b)
+            edit_json(os.path.join(b, "export.json"), lambda d: dict(d, filters={"no_dashboards": True}))
+            skipped = run(b)
+        self.assertEqual((missing.dashboards, skipped.dashboards), ([], []))
+        self.assertTrue(any("dashboards/ missing" in m for m in missing.messages), missing.messages)
+        self.assertTrue(any("--no-dashboards" in m for m in skipped.messages), skipped.messages)
 
     def test_missing_export_json_refused(self):
         with bundle_copy() as b:
