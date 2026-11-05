@@ -66,6 +66,9 @@ class FilterMatrixTest(unittest.TestCase):
         self.assertEqual(self.m(Filter("k", "is", ("a",))), 'k="a"')
         self.assertEqual(self.m(Filter("k", "is_not", ("a",))), 'k!="a"')
         self.assertEqual(self.m(Filter("k", "is", ("check*",))), 'k=~"check.*"')
+        # Sentry `k:*` is "has a value"; an absent label reads as "", so `=~".*"` would match everything
+        self.assertEqual(self.m(Filter("k", "is", ("*",))), 'k!=""')
+        self.assertEqual(self.m(Filter("k", "is_not", ("*",))), 'k=""')
         self.assertEqual(self.m(Filter("k", "is", ("a", "b"))), 'k=~"a|b"')
         self.assertEqual(self.m(Filter("k", "is_not", ("a", "b"))), 'k!~"a|b"')
         self.assertEqual(self.m(Filter("k.x", "exists")), 'k_x!=""')

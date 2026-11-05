@@ -16,12 +16,16 @@ SEVERITY = "otel.log.severity.range"
 
 
 def promql_matchers(terms):
+    """Terms -> PromQL label matchers. A bare `*` value means "has the attribute": an absent label reads
+    as "", so it is `!=""` (`=~".*"` would match logs without it too). OR-ed body terms are one alternation."""
     out = []
     for key, op, vals in terms:
         lab = to_label(key)
         if key == BODY:
-            rx = "(?i).*" + wildcard_regex(vals[0]) + ".*"
-            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote(rx)}')
+            alt = wildcard_regex(vals[0]) if len(vals) == 1 else "(?:" + "|".join(map(wildcard_regex, vals)) + ")"
+            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote("(?i).*" + alt + ".*")}')
+        elif "*" in vals:
+            out.append(f'{lab}{"=" if op == "is_not" else "!="}""')
         elif len(vals) == 1 and "*" not in vals[0] and "?" not in vals[0]:
             out.append(f'{lab}{"!=" if op == "is_not" else "="}{quote(vals[0])}')
         else:

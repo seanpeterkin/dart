@@ -169,7 +169,7 @@ def _plugin(dt, units, entry):
         return {"kind": "StatChart", "spec": {"calculation": "last-number", "format": (
             {"unit": "seconds"} if seconds else {"unit": "decimal", "shortValues": True})}}
     if dt == "table":
-        return {"kind": "TimeSeriesTable", "spec": {}}
+        return assets.table_plugin()
     spec = {"legend": {"mode": "list", "position": "bottom"}}
     if seconds:
         spec["yAxis"] = {"format": {"unit": "seconds"}}

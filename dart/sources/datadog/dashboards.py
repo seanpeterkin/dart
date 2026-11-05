@@ -143,8 +143,7 @@ class DashboardConverter:
             if t == "change":
                 entry["status"] = "approximated" if entry["status"] == "translated" else entry["status"]
                 entry["notes"].append("change widget shown as a table of current values")
-            # perses/plugins TimeSeriesTable spec is closed (selection, actions): no format key exists
-            return {"kind": "TimeSeriesTable", "spec": {}}
+            return assets.table_plugin()
         if t == "sunburst":
             return {"kind": "PieChart", "spec": {"calculation": "sum", "format": {"unit": "decimal", "shortValues": True}}}
         if t in ("heatmap", "distribution"):

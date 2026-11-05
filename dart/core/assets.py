@@ -60,6 +60,12 @@ def panel_id(title, panels):
     return pid
 
 
+def table_plugin():
+    """A TimeSeriesTable plugin. Its Perses spec is closed (perses/plugins time-series-table.cue: `selection`,
+    `actions`), so no unit or format can be set."""
+    return {"kind": "TimeSeriesTable", "spec": {}}
+
+
 def markdown_panel(title, text):
     return panel(title, {"kind": "Markdown", "spec": {"text": text}})
 

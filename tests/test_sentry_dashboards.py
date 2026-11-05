@@ -115,6 +115,8 @@ class DisplayTypeTest(unittest.TestCase):
         area, table, top5, top3 = panels(a)
         self.assertEqual(area["spec"]["plugin"]["kind"], "TimeSeriesChart")
         self.assertEqual(table["spec"]["plugin"]["kind"], "TimeSeriesTable")
+        # perses/plugins time-series-table.cue: spec is closed (selection, actions)
+        self.assertLessEqual(set(table["spec"]["plugin"]["spec"]), {"selection", "actions"})
         self.assertIn("[$__range]", exprs(table)[0])
         self.assertTrue(exprs(top5)[0].startswith("topk(5, "), exprs(top5))
         self.assertTrue(exprs(top3)[0].startswith("topk(3, "), exprs(top3))
