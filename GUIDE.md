@@ -2,7 +2,7 @@
 
 DART (**D**ashboards, **A**lerts & **R**ules → **T**erraform) exports Datadog dashboards, monitors and HTTP synthetic tests, converts them to Dash0 dashboards, check rules and synthetic checks that query your OpenTelemetry data, and generates a Terraform module to manage them.
 
-**Sentry (preview).** `dart export sentry` and `dart convert sentry` follow the same workflow. Today they convert Sentry metric monitors (static and percent-change detectors) to check rules. Dashboards, anomaly detectors, uptime and cron monitors, issue alerts and alert workflows (notifications) are listed in the report for manual follow-up. Credentials: `SENTRY_AUTH_TOKEN` (scopes `org:read`, `alerts:read`, `project:read`) and `SENTRY_ORG`. `--project-map FILE` maps Sentry project slugs to `service.name` values; without it each project is assumed to send its slug. The rest of this guide describes Datadog.
+**Sentry (preview).** `dart export sentry` and `dart convert sentry` follow the same workflow; see [Sentry (preview)](#sentry-preview). Metric monitors become check rules, uptime monitors become synthetic checks and alert workflows become notification channels. The rest of this guide describes Datadog.
 
 ## The workflow
 
@@ -370,6 +370,37 @@ Expect these differences between the two platforms:
 | Synthetic alert text | Datadog message text is not carried over | Dash0 writes its own alert text for synthetic checks; only the notification channels move |
 | Location failure threshold | Datadog's "alert when N locations fail" setting has no direct equivalent | Dash0 evaluates each location; the report notes tests that used N greater than 1 |
 
+## Sentry (preview)
+
+`dart export sentry`, `convert sentry` and `migrate sentry` work like the Datadog commands (default bundle `sentry-export`, default output `dash0/sentry`), and the report uses the same statuses. `compare sentry` is not available.
+
+| Sentry | Dash0 | Status |
+| --- | --- | --- |
+| Metric monitor, static threshold | Check rule (HIGH is critical, MEDIUM is degraded; LOW is not carried over) | Approximated when scoped to a project (see Project map); needs review when the query has no Dash0 equivalent |
+| Metric monitor, percent change | Check rule | Approximated, same as above |
+| Uptime monitor | Synthetic check | Always approximated: runs from one location (`us-north-virginia`), because Sentry does not export its regions |
+| Alert workflow actions | Notification channels | See below |
+| Dashboards, anomaly (dynamic) monitors, cron monitors, error and issue-stream monitors, issue alerts, other monitor types | Listed in the report, nothing created | Needs review |
+
+Dashboards are exported but not converted yet. Anomaly monitors keep their base query in the report without a rule. Dash0 has no cron or issue concept.
+
+**Uptime checks.** The assertion tree becomes the check's assertions; with no assertion, an explicit 2xx check is written and noted. An `or`, a `not` or an assertion Dash0 cannot express makes the check Needs review and **disabled**. Credential headers work as for Datadog (see Synthetic check credentials): values are blank in the YAML, Terraform injects them from `synthetic_check_headers`, and the check is enabled once they are set. A credential in the URL or body means no check is written; recreate it by hand.
+
+**Notification channels.** Actions of enabled workflows become channels: Slack, PagerDuty, Opsgenie and Microsoft Teams (all through a Sentry integration, whose id is part of the channel id), and email to users and teams, looked up in the exported members and teams (a team is expanded to its current members). A workflow that only links metric, uptime or cron monitors and has no trigger conditions gets no entry of its own: its channels attach to those monitors. Any other workflow (issue alerts) stays a Needs review entry. Actions Dash0 cannot route, such as webhooks, ticketing, issue owners, Slack direct messages or a Slack channel known only by id, are listed in the report; the monitor or check still gets its other channels and is approximated. A notification frequency other than every 10 minutes, a priority filter or an environment limit also makes the entry approximated.
+
+**Credentials.** `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` (the organization slug); `SENTRY_BASE_URL` only for a regional org, for example `https://de.sentry.io` (sentry.io SaaS only). The token needs `org:read`, `alerts:read` and `project:read`. Add `member:read` and `team:read` to resolve email recipients; without them export warns, skips `members.json` and `teams.json`, and email actions are reported as unresolved.
+
+**Project map.** Without `--project-map FILE`, each Sentry project is assumed to send `service.name` equal to its slug, and the report says so. To override, convert takes a YAML file with one key:
+
+```yaml
+projects:
+  backend: orders-api   # Sentry project slug: service.name
+```
+
+Slugs that are not in the export are reported as unused. A monitor on a wildcard project is Needs review when a map is given.
+
+Export flags: `--project SLUG` (repeatable) limits monitors and alerts to those projects, `--no-detectors` skips monitors and alerts, and `--dashboard-filter`, `--dashboard-id` and `--no-dashboards` work as for Datadog.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -407,6 +438,6 @@ Expect these differences between the two platforms:
 | `DD_API_KEY`, `DD_APP_KEY` | export, compare | Datadog read access |
 | `DASH0_API_URL`, `DASH0_AUTH_TOKEN` | convert `--validate`, compare, Terraform | Dash0 API access |
 | `DASH0_DATASET` | convert, compare | Target dataset; also the Terraform default unless `--dataset` is given |
-| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` | export sentry | Sentry read access (preview) |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` | export sentry | Sentry read access; token scopes in [Sentry (preview)](#sentry-preview) |
 | `SENTRY_BASE_URL` | export sentry | Optional regional Sentry URL, for example `https://de.sentry.io` |
 | `DART_ENV_FILE` | all | Path to a `.env` file other than `./.env` |
