@@ -6,6 +6,7 @@ same way whichever tool it came from.
 """
 import base64
 import binascii
+import json
 import re
 from urllib.parse import parse_qsl, unquote, urlsplit
 
@@ -25,14 +26,16 @@ _SECRET_FIELD = re.compile(r"""(?i)["']?[\w.-]*(api[-_]?key|token|secret|passw(o
 # variable placeholder (Datadog `{{ TOKEN }}`, `Bearer {{ TOKEN }}`) and a value like `Bearer-Monitor/1.0`
 # or `Basic tier` are not credentials.
 _TOKEN68 = r"[A-Za-z0-9._~+/-]+=*"   # RFC 7235 credential token
+# a JWT (`{"alg"...}.{...}.signature`; base64url of a JSON object always starts `eyJ`)
+_JWT = re.compile(r"\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+")
 _SECRET_VALUES = (
     # Bearer (RFC 6750) or Token (Django REST, Rails `Token token="..."`) scheme followed by a token
     re.compile(rf'(?i)^\s*(bearer|token)\s+(token=)?"?{_TOKEN68}"?\s*(,|$)'),
     # Digest (RFC 7616) with a response hash: the part derived from the password
     re.compile(r'(?i)^\s*digest\s.*\bresponse\s*=\s*"?[0-9a-f]{32}'),
-    # a JWT (`{"alg"...}.{...}.signature`; base64url of a JSON object always starts `eyJ`)
-    re.compile(r"\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+"),
+    _JWT,
 )
+_JSON_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')   # a double-quoted string, escapes included
 _BASIC = re.compile(rf"(?i)^\s*basic\s+({_TOKEN68})\s*$")   # RFC 7617: base64 of `user:password`
 
 
@@ -42,8 +45,24 @@ def no_retries():
 
 
 def secret_in_body(body):
-    """Whether a request body holds a credential field (`"token": ...`, `password=...`)."""
-    return bool(body) and bool(_SECRET_FIELD.search(body))
+    """Whether a request body holds a credential: a credential field (`"token": ...`, `password=...`), a JWT
+    anywhere, or a whole body, JSON string or form value that is one (`"Bearer ..."`, `x=Basic+...`). Bodies
+    are free text, so a scheme credential counts only as a whole value: `Bearer of good news` is not one."""
+    if not body:
+        return False
+    if _SECRET_FIELD.search(body):
+        return True
+    # the whole body first: secret_value finds a JWT anywhere in it
+    values = [body, *map(_json_string, _JSON_STRING.finditer(body)), *(v for _, v in parse_qsl(body))]
+    return any(secret_value(v) for v in values)
+
+
+def _json_string(match):
+    """The text of a _JSON_STRING match, escapes decoded (`\\/` in a token); as written if not valid JSON."""
+    try:
+        return json.loads(match.group(0))
+    except ValueError:
+        return match.group(1)
 
 
 def credential_note(where):
@@ -59,7 +78,7 @@ def secret_headers_note(names):
 
 
 def secret_value(value):
-    """Whether a header, query or path value is a credential by its shape alone (`Bearer ...`, a JWT)."""
+    """Whether a header, query, path or body value is a credential by its shape alone (`Bearer ...`, a JWT)."""
     if not isinstance(value, str) or not value:
         return False
     basic = _BASIC.match(value)
@@ -73,8 +92,9 @@ def secret_value(value):
 
 
 def redact_url(url, keep=None):
-    """The URL with userinfo, credential path segments and query values replaced, for the report; and whether
-    any were found. A query value matching `keep` (a source's variable placeholder) is not a credential."""
+    """The URL with userinfo, credential path segments, query values and fragment replaced, for the report; and
+    whether any were found. A query or fragment value matching `keep` (a source's variable placeholder) is not a
+    credential."""
     try:
         parts = urlsplit(url or "")
     except ValueError:
@@ -87,14 +107,22 @@ def redact_url(url, keep=None):
     for i, seg in enumerate(path):
         if secret_value(unquote(seg)):
             path[i], found = "REDACTED", True
+
+    def secret_param(k, v):
+        return ((SECRET_NAME.search(k) and v) or secret_value(v)) and not (keep and keep.fullmatch(v))
+
     query = []
     for k, v in parse_qsl(parts.query, keep_blank_values=True):
-        if ((SECRET_NAME.search(k) and v) or secret_value(v)) and not (keep and keep.fullmatch(v)):
+        if secret_param(k, v):
             v, found = "REDACTED", True
         query.append(f"{k}={v}")
+    fragment = parts.fragment
+    # an OAuth implicit-flow fragment (`#access_token=...&state=...`) or a bare JWT: replaced whole
+    if _JWT.search(unquote(fragment)) or any(secret_param(k, v) for k, v in parse_qsl(fragment)):
+        fragment, found = "REDACTED", True
     if not found:
         return url, False
-    return parts._replace(netloc=netloc, path="/".join(path), query="&".join(query)).geturl(), True
+    return parts._replace(netloc=netloc, path="/".join(path), query="&".join(query), fragment=fragment).geturl(), True
 
 
 def redact_headers(pairs):
