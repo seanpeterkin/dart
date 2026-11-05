@@ -15,7 +15,7 @@ Legend: ✅ same semantics · 🟡 works, small semantic difference noted · �
 
 ## Notification channels
 
-| Datadog handle | Dash0 channel type | Terraform key |
+| Channel | Dash0 channel type | Terraform key |
 |---|---|---|
 | `@oncall@example.com` | email_v2 | `oncall_example_com` |
 | `@opsgenie-payments` | opsgenie | `opsgenie_payments` |
@@ -30,26 +30,31 @@ Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
 ### 🟡 High CPU on {{host.name}}
 Datadog (metric alert): `avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90`  
-Dash0: `100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold` · ✖ bad_data: 1:2: parse error: unexpected identifier
+Dash0: `100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold` · ✖ bad_data: 1:2: parse error: unexpected identifier  
+Channels: `@slack-ops-alerts`, `@pagerduty-checkout-oncall`
 - option `notify_no_data=True` not carried over; review in Dash0
 - option `renotify_interval=30` not carried over; review in Dash0
 
 ### ✅ Checkout error rate
 Datadog (query alert): `sum(last_4h):sum:checkout.errors.count{env:prod}.as_count() / sum:checkout.requests.count{env:prod}.as_count() > 0.05`  
-Dash0: `(sum (increase({otel_metric_name="checkout.errors.count", deployment_environment_name="prod"}[4h]))) / (sum (increase({otel_metric_name="checkout.requests.count", deployment_environment_name="prod"}[4h]))) > $__threshold` · ✔ returns data
+Dash0: `(sum (increase({otel_metric_name="checkout.errors.count", deployment_environment_name="prod"}[4h]))) / (sum (increase({otel_metric_name="checkout.requests.count", deployment_environment_name="prod"}[4h]))) > $__threshold` · ✔ returns data  
+Channels: `@oncall@example.com`, `@opsgenie-payments`, `@slack-ops-alerts`
 - evaluation interval raised to 5m (Dash0 requires it for windows over 70m)
 
 ### ✅ Checkout error logs
 Datadog (log alert): `logs("service:checkout status:error -\"health check\"").index("*").rollup("count").by("service").last("15m") > 100`  
-Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold` · ∅ no data yet
+Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold` · ∅ no data yet  
+Channels: `@webhook-incident-bot`
 
 ### ✅ Checkout p95 latency
 Datadog (query alert): `percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5`  
-Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` · ✔ returns data
+Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` · ✔ returns data  
+Channels: `@teams-checkout-channel`
 
 ### ✅ Order volume drop
 Datadog (query alert): `pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50`  
-Dash0: `100 * ((avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m])) < $__threshold` · ✔ returns data
+Dash0: `100 * ((avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m])))[5m:1m])) - (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m]))) / (avg_over_time((sum (increase({otel_metric_name="checkout.orders.count", deployment_environment_name="prod"}[1m] offset 1h)))[5m:1m])) < $__threshold` · ✔ returns data  
+Channels: `@slack-ops-alerts`
 
 ### 🔴 Checkout latency anomaly
 Datadog (query alert): `avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1`  
@@ -66,6 +71,7 @@ Datadog (query alert): `avg(last_5m):avg:checkout.latency{env:prod} ** 2 > 1`
 
 ### 🔴 Checkout composite
 Datadog (composite): `1000001 && 1000002`  
+Channels: `@pagerduty-checkout-oncall`
 - composite monitors combine other monitors; recreate as one PromQL expression with `and`/`or`
 
 ### 🔴 Checkout log volume (dashboard range)

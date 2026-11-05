@@ -14,6 +14,7 @@ from ...core import assets
 from ...core.eventquery import build
 from ...core.model import Asset, SourceInfo
 from ...core.promql import with_threshold
+from ...core.terraform import CHANNEL_FREQUENCY_MINUTES
 from .actions import ROUTES_FAITHFULLY, as_id, resolve_action
 from .fields import APPROXIMATED, MANUAL, TRANSLATED, environment_filter
 from .options import SentryOptions, project_filter, resolve_project
@@ -130,7 +131,7 @@ def _shape_error(det):
     return None
 
 
-def _name(item, kind):
+def item_name(item, kind):
     """(name, notes): a missing name is shown with the id, and said so."""
     name = item.get("name")
     if isinstance(name, str) and name.strip():
@@ -138,11 +139,21 @@ def _name(item, kind):
     return f"Sentry {kind} {item.get('id')}", ["name missing from export"]
 
 
-def _query_obj(det):
+def query_obj(det):
     sources = det.get("dataSources")
     first = sources[0] if isinstance(sources, list) and sources and isinstance(sources[0], dict) else {}
     q = first.get("queryObj")
     return q if isinstance(q, dict) else {}
+
+
+def enabled_note(enabled):
+    """(status, note or None) for a detector's `enabled`: a disabled one says so; an absent or non-boolean
+    one is created disabled, approximated."""
+    if enabled is False:
+        return TRANSLATED, "disabled in Sentry"
+    if enabled is not True:
+        return APPROXIMATED, "enabled state missing from export; created disabled"
+    return TRANSLATED, None
 
 
 def _entry(det, name, type_, query, status, notes):
@@ -158,10 +169,10 @@ def convert_detector(det, ctx: Ctx) -> Tuple[str, Asset]:
     if t == UPTIME:
         from .uptime import convert_uptime   # uptime.py imports this module's helpers
         return SYNTHETIC_CHECKS, convert_uptime(det, ctx)
-    name, notes = _name(det, "detector")
+    name, notes = item_name(det, "detector")
     sid = str(det.get("id", ""))
     if t == CRON:
-        cfg = _query_obj(det).get("config")
+        cfg = query_obj(det).get("config")
         cfg = cfg if isinstance(cfg, dict) else {}
         sched = cfg.get("schedule")
         sched = " ".join(str(x) for x in sched) if isinstance(sched, list) else sched
@@ -180,7 +191,6 @@ def convert_detector(det, ctx: Ctx) -> Tuple[str, Asset]:
 ROUTING, ISSUE = "routing", "issue"
 _ROUTABLE = (METRIC, UPTIME, CRON)
 NO_ALERT = "no Sentry alert connected, so no notification channel"
-_DASH0_FREQUENCY = 10   # minutes; core.terraform creates every channel with frequency 10m
 _SENTRY_DEFAULT_FREQUENCY = 30   # Workflow.DEFAULT_FREQUENCY: what Sentry uses when config.frequency is not set
 _WORKFLOW_SHAPE = (
     (("id",), (str, int)), (("config",), _OBJECT), (("config", "frequency"), _INTEGER),
@@ -312,9 +322,10 @@ def _route(wf, al: Alerts) -> _Routed:
     freq = _at(wf, ("config", "frequency"))
     if freq is None:
         caveat(f"frequency not set (Sentry default {_SENTRY_DEFAULT_FREQUENCY} minutes); Dash0 channels repeat "
-               f"every {_DASH0_FREQUENCY} minutes")
-    elif freq != _DASH0_FREQUENCY:
-        caveat(f"notifies at most every {freq} minutes; Dash0 channels repeat every {_DASH0_FREQUENCY} minutes")
+               f"every {CHANNEL_FREQUENCY_MINUTES} minutes")
+    elif freq != CHANNEL_FREQUENCY_MINUTES:
+        caveat(f"notifies at most every {freq} minutes; Dash0 channels repeat every "
+               f"{CHANNEL_FREQUENCY_MINUTES} minutes")
     if wf.get("environment"):
         caveat(f"limited to environment `{wf['environment']}`; the Dash0 channels are not")
     return out
@@ -371,7 +382,7 @@ def link_alerts(asset: Asset, det, al: Alerts) -> None:
 
 def workflow_entry(wf, al: Alerts) -> Asset:
     """An ISSUE workflow (see workflow_role): a manual entry saying why, with its actions resolved."""
-    name, notes = _name(wf, "workflow")
+    name, notes = item_name(wf, "workflow")
     entry = _entry(wf, name, "workflow", "", MANUAL, notes)
     asset = Asset(name=name, source_id=str(wf.get("id", "")), report=entry)
     problem = _workflow_shape_error(wf)
@@ -424,11 +435,11 @@ def _describe(sq, window):
 
 
 def _metric(det, ctx):
-    name, notes = _name(det, "detector")
+    name, notes = item_name(det, "detector")
     config = det.get("config") if isinstance(det.get("config"), dict) else {}
     detection = config.get("detectionType")
     type_ = f"{METRIC}/{detection}" if isinstance(detection, str) and detection else METRIC
-    sq = _query_obj(det).get("snubaQuery")
+    sq = query_obj(det).get("snubaQuery")
     sq = sq if isinstance(sq, dict) else None
     entry = _entry(det, name, type_, _describe(sq, sq.get("timeWindow")) if sq else "", TRANSLATED, notes)
     asset = Asset(name=name, source_id=str(det.get("id", "")), report=entry)
@@ -495,11 +506,10 @@ def _metric(det, ctx):
                               "lower) and skips windows whose earlier value is 0")
     entry["notes"].extend(level_notes)
     enabled = det.get("enabled")
-    if enabled is False:
-        entry["notes"].append("disabled in Sentry")
-    elif enabled is not True:
-        entry["status"] = worse(entry["status"], APPROXIMATED)
-        entry["notes"].append("enabled state missing from export; created disabled")
+    level, note = enabled_note(enabled)
+    entry["status"] = worse(entry["status"], level)
+    if note:
+        entry["notes"].append(note)
     entry["promql"] = with_threshold(expr, _OPS[op])
     description = det.get("description")
     description = description if isinstance(description, str) and description.strip() else name

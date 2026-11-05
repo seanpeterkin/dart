@@ -47,7 +47,7 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
 
     L += ["## Notification channels", ""]
     if channels:
-        L += [f"| {source.display} handle | Dash0 channel type | Terraform key |", "|---|---|---|"]
+        L += ["| Channel | Dash0 channel type | Terraform key |", "|---|---|---|"]
         for k, c in sorted(channels.items()):
             L.append(f"| `{channel_display(c)}` | {c['type']} | `{k}` |")
         L += ["", "Set the secrets in `terraform/terraform.tfvars` (see the `.example`).", ""]
@@ -62,6 +62,9 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
         if m.get("promql"):
             v = validation.get(m.get("promql_validate") or "", {})
             L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")
+        if m.get("channels"):
+            L[-1] = L[-1].rstrip() + "  "   # a line break before the channels line
+            L.append("Channels: " + ", ".join(f"`{channel_display(c)}`" for c in m["channels"]))
         for n in m["notes"]:
             L.append(f"- {n}")
         L.append("")

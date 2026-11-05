@@ -11,7 +11,7 @@ Legend: ✅ same semantics · 🟡 works, small semantic difference noted · �
 
 ## Notification channels
 
-| Sentry handle | Dash0 channel type | Terraform key |
+| Channel | Dash0 channel type | Terraform key |
 |---|---|---|
 | `jane@example.com` | email_v2 | `email_jane_example_com` |
 | `omar@example.com` | email_v2 | `email_omar_example_com` |
@@ -26,14 +26,16 @@ Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
 ### 🟡 API p95 latency
 Sentry (metric_issue/static): `events_analytics_platform: p95(span.duration) | environment:prod over 15m`  
-Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="backend", deployment_environment_name="prod"}[15m]))) > $__threshold` 
+Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="backend", deployment_environment_name="prod"}[15m]))) > $__threshold`  
+Channels: `PagerDuty Backend on-call (integration 2)`, `Slack #backend-alerts (integration 1)`
 - assumed service.name = project slug `backend`
 - threshold 1600 ms → 1.6 s
 - threshold 250 ms → 0.25 s
 
 ### 🟡 Web failure rate
 Sentry (metric_issue/static): `events_analytics_platform: failure_rate() over 5m`  
-Dash0: `sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_span_status_code="ERROR"}[5m])) / sum (increase({otel_metric_name="dash0.spans", service_name="web"}[5m])) > $__threshold` 
+Dash0: `sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_span_status_code="ERROR"}[5m])) / sum (increase({otel_metric_name="dash0.spans", service_name="web"}[5m])) > $__threshold`  
+Channels: `jane@example.com`, `omar@example.com`, `Microsoft Teams web-oncall (integration 3)`
 - Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR
 - assumed service.name = project slug `web`
 - resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
@@ -43,7 +45,8 @@ Dash0: `sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_
 
 ### 🟡 Orders too quiet
 Sentry (metric_issue/static): `events_analytics_platform: count() | environment:prod over 1h`  
-Dash0: `((sum (increase({otel_metric_name="dash0.spans", service_name="backend", deployment_environment_name="prod"}[1h]))) or vector(0)) < $__threshold` 
+Dash0: `((sum (increase({otel_metric_name="dash0.spans", service_name="backend", deployment_environment_name="prod"}[1h]))) or vector(0)) < $__threshold`  
+Channels: `PagerDuty Backend on-call (integration 2)`, `Slack #backend-alerts (integration 1)`
 - assumed service.name = project slug `backend`
 
 ### 🟡 Slow batch jobs
@@ -65,7 +68,8 @@ Dash0: `sum (increase({otel_metric_name="dash0.span.events", otel_span_event_nam
 
 ### 🟡 Errors up vs last hour
 Sentry (metric_issue/percent): `events: count() over 10m`  
-Dash0: `100 * (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) / ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h))) > 0) > $__threshold` 
+Dash0: `100 * (sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m]))) / ((sum (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name="web"}[10m] offset 1h))) > 0) > $__threshold`  
+Channels: `Opsgenie Platform (integration 4)`
 - Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
 - assumed service.name = project slug `web`
 - percent change against 1h earlier: like Sentry, the rule compares current / earlier × 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0
@@ -100,6 +104,7 @@ Sentry (cron): `crontab 0 2 * * *`
 
 ### 🔴 Error Monitor
 Sentry (error)  
+Channels: `jane@example.com`
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
 - workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes
 - workflow 40: limited to environment `prod`; the Dash0 channels are not
@@ -125,6 +130,7 @@ Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", depl
 
 ### 🔴 New issues in backend
 Sentry (workflow)  
+Channels: `jane@example.com`
 - Sentry issue alert (trigger first_seen_event) has no Dash0 equivalent; recreate it by hand or keep it in Sentry
 - connected to detector 22 of type `error`
 - workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes

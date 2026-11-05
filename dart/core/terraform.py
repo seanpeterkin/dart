@@ -18,6 +18,7 @@ import re
 from .model import channel_display
 
 PROVIDER_VERSION = "~> 1.6"
+CHANNEL_FREQUENCY_MINUTES = 10   # every notification channel repeats at most this often
 
 
 def hcl_key(s):
@@ -182,12 +183,13 @@ resource "dash0_notification_channel" "migrated" {
     spec = {
       type      = each.value.type == "teams" ? "teams_webhook" : each.value.type
       config    = jsondecode(local.channel_config_json[each.key])
-      frequency = "10m"
+      frequency = "__CHANNEL_FREQUENCY__m"
     }
   })
 }
 ''']
-    _w(tf, "notification_channels.tf", "\n".join(lines).replace("__SOURCE_DISPLAY__", source.display))
+    _w(tf, "notification_channels.tf", "\n".join(lines).replace("__SOURCE_DISPLAY__", source.display)
+       .replace("__CHANNEL_FREQUENCY__", str(CHANNEL_FREQUENCY_MINUTES)))
 
     lines = ["locals {", "  # key => YAML file under ../synthetic-checks and the notification channels it routes to",
              "  synthetic_checks = {"]

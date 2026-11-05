@@ -370,6 +370,18 @@ class BundleTest(unittest.TestCase):
                     run(b)
                 self.assertIn(reason, str(cm.exception))
 
+    def test_duplicate_detector_ids_refused(self):
+        """Links name detectors by id, so two with one id are ambiguous: refused like workflows.json."""
+        cases = [("same id twice", lambda d: d + [dict(d[0])], "lists detector 9 more than once"),
+                 ("integer and string spelling", lambda d: d + [dict(d[1], id=10)], "lists detector 10 more than once"),
+                 ("several, in id order", lambda d: d + [dict(d[1]), dict(d[0])], "lists detector 9, 10 more than once")]
+        for label, fn, reason in cases:
+            with self.subTest(label), bundle_copy() as b:
+                edit_json(os.path.join(b, "detectors.json"), fn)
+                with self.assertRaises(SourceError) as cm:
+                    run(b)
+                self.assertIn("detectors.json " + reason, str(cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

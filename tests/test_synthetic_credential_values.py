@@ -218,7 +218,8 @@ class SentryValueTest(Checks, unittest.TestCase):
                  *((k, u, [], None) for k, u in URLS.items()),
                  *((k, "https://e.example.com/", [("Content-Type", t)], b) for k, (b, t) in BODIES.items()),
                  ("plain-body", PLAIN_URL, [("Content-Type", "application/json")], PLAIN_BODY)]
-        cls.ids = {kind: str(90 + i) for i, (kind, *_) in enumerate(cases)}
+        first = max(int(d["id"]) for d in dets) + 1   # new ids: convert refuses a detector id listed twice
+        cls.ids = {kind: str(first + i) for i, (kind, *_) in enumerate(cases)}
         for kind, url, headers, body in cases:
             d = copy.deepcopy(base)
             d.update(id=cls.ids[kind], name=f"Value {kind}")
