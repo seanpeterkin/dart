@@ -1,0 +1,20 @@
+# gitleaks config, auto-loaded from the repo root by the secret scan (.github/workflows/security.yml).
+title = "dart gitleaks config"
+
+[extend]
+useDefault = true
+
+# The five values below are FAKE JWT fixtures for the credential-detection tests
+# (tests/test_synthetic_credential_values.py), committed as literals in a780e0d and 830b824.
+# The test now builds them at runtime; history is not rewritten, so the old literals are
+# allowlisted here by exact value only. Any other JWT, in any file, is still reported.
+[allowlist]
+description = "fake JWT test fixtures from commits a780e0d and 830b824"
+regexTarget = "secret"
+regexes = [
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixture-jwt-sig-do-not-leak$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixture-query-sig-do-not-leak$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixture-path-sig-do-not-leak$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixture-body-sig-do-not-leak$''',
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJmaXh0dXJlIn0\.fixture-fragment-sig-do-not-leak$''',
+]
