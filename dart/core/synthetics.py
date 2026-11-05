@@ -4,8 +4,10 @@ is carried over, and the Dash0 location used when a source's own locations canno
 Every source that writes Dash0SyntheticCheck documents uses these, so a credential is recognised the
 same way whichever tool it came from.
 """
+import base64
+import binascii
 import re
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 METHODS = ("get", "post", "put", "delete", "head", "patch")   # what a Dash0 HTTP check can send
 FALLBACK_LOCATION = "us-north-virginia"   # Dash0 public location used when none can be mapped
@@ -19,6 +21,19 @@ BODY_KINDS = {"application/json": "json", "text/plain": "raw", "text/html": "raw
 SECRET_NAME = re.compile(r"(?i)^(authorization|proxy-authorization|cookie)$|api[-_]?key|token|secret|auth|"
                          r"passw(or)?d|signature|session")
 _SECRET_FIELD = re.compile(r"""(?i)["']?[\w.-]*(api[-_]?key|token|secret|passw(or)?d|authorization)[\w.-]*["']?\s*[:=]""")
+# Values that are credentials whatever they are called. None matches `{` or a lone word, so a source's
+# variable placeholder (Datadog `{{ TOKEN }}`, `Bearer {{ TOKEN }}`) and a value like `Bearer-Monitor/1.0`
+# or `Basic tier` are not credentials.
+_TOKEN68 = r"[A-Za-z0-9._~+/-]+=*"   # RFC 7235 credential token
+_SECRET_VALUES = (
+    # Bearer (RFC 6750) or Token (Django REST, Rails `Token token="..."`) scheme followed by a token
+    re.compile(rf'(?i)^\s*(bearer|token)\s+(token=)?"?{_TOKEN68}"?\s*(,|$)'),
+    # Digest (RFC 7616) with a response hash: the part derived from the password
+    re.compile(r'(?i)^\s*digest\s.*\bresponse\s*=\s*"?[0-9a-f]{32}'),
+    # a JWT (`{"alg"...}.{...}.signature`; base64url of a JSON object always starts `eyJ`)
+    re.compile(r"\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]+"),
+)
+_BASIC = re.compile(rf"(?i)^\s*basic\s+({_TOKEN68})\s*$")   # RFC 7617: base64 of `user:password`
 
 
 def no_retries():
@@ -43,9 +58,23 @@ def secret_headers_note(names):
             "`synthetic_check_headers` (or in the YAML before `dash0 apply`)")
 
 
+def secret_value(value):
+    """Whether a header, query or path value is a credential by its shape alone (`Bearer ...`, a JWT)."""
+    if not isinstance(value, str) or not value:
+        return False
+    basic = _BASIC.match(value)
+    if basic:   # only `user:password` decodes with a colon, so `Basic tier` is not a credential
+        token = basic.group(1).rstrip("=")
+        try:
+            return b":" in base64.b64decode(token + "=" * (-len(token) % 4), validate=True)
+        except (binascii.Error, ValueError):   # not base64 (`-`, `_`, `.`, `~`): not RFC 7617 credentials
+            return False
+    return any(p.search(value) for p in _SECRET_VALUES)
+
+
 def redact_url(url, keep=None):
-    """The URL with credential query values and userinfo replaced, for the report; and whether any were found.
-    A query value matching `keep` (a source's variable placeholder) is not a credential."""
+    """The URL with userinfo, credential path segments and query values replaced, for the report; and whether
+    any were found. A query value matching `keep` (a source's variable placeholder) is not a credential."""
     try:
         parts = urlsplit(url or "")
     except ValueError:
@@ -54,22 +83,26 @@ def redact_url(url, keep=None):
     netloc = parts.netloc
     if "@" in netloc:
         netloc, found = "REDACTED@" + netloc.rsplit("@", 1)[1], True
+    path = parts.path.split("/")
+    for i, seg in enumerate(path):
+        if secret_value(unquote(seg)):
+            path[i], found = "REDACTED", True
     query = []
     for k, v in parse_qsl(parts.query, keep_blank_values=True):
-        if SECRET_NAME.search(k) and v and not (keep and keep.fullmatch(v)):
+        if ((SECRET_NAME.search(k) and v) or secret_value(v)) and not (keep and keep.fullmatch(v)):
             v, found = "REDACTED", True
         query.append(f"{k}={v}")
     if not found:
         return url, False
-    return parts._replace(netloc=netloc, query="&".join(query)).geturl(), True
+    return parts._replace(netloc=netloc, path="/".join(path), query="&".join(query)).geturl(), True
 
 
 def redact_headers(pairs):
-    """(headers, secret names) for (name, value) pairs, in the order given: a credential header keeps its
-    name and gets an empty value, so its secret never reaches the YAML."""
+    """(headers, secret names) for (name, value) pairs, in the order given: a credential header (by name or
+    by value) keeps its name and gets an empty value, so its secret never reaches the YAML."""
     headers, secret = [], []
     for k, v in pairs:
-        if SECRET_NAME.search(k):
+        if SECRET_NAME.search(k) or secret_value(v):
             secret.append(k)
             v = ""
         headers.append({"name": k, "value": str(v)})
