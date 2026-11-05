@@ -1,0 +1,67 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: orders-api
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+spec:
+  enabled: true
+  display:
+    name: Orders API
+  labels:
+    migrated_from: sentry
+    source_id: '25'
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Orders API
+    kind: http
+    spec:
+      request:
+        method: post
+        url: https://api.example.com/orders/probe
+        headers:
+        - name: X-Request-Source
+          value: dart-probe
+        - name: Content-Type
+          value: application/json; charset=utf-8
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: true
+        body:
+          kind: json
+          spec:
+            content: '{"sku": "probe-1", "qty": 1}'
+      assertions:
+        criticalAssertions:
+        - kind: timing
+          spec:
+            type: total
+            operator: lte
+            value: 3000ms
+        - kind: status_code
+          spec:
+            operator: is
+            value: '201'
+        - kind: json_body
+          spec:
+            jsonPath: $.status
+            operator: is
+            value: ok
+        - kind: response_header
+          spec:
+            key: content-type
+            operator: is_not
+            value: text/html
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 5m
+    locations:
+    - us-north-virginia
+    strategy: all_locations

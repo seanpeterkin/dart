@@ -1,6 +1,11 @@
 locals {
   # key => YAML file under ../synthetic-checks and the notification channels it routes to
   synthetic_checks = {
+    web_health         = { file = "web-health.yaml", channels = [], basic_auth = false, secret_headers = [], live = true }
+    orders_api         = { file = "orders-api.yaml", channels = [], basic_auth = false, secret_headers = [], live = true }
+    admin_api          = { file = "admin-api.yaml", channels = [], basic_auth = false, secret_headers = ["Authorization", "X-Api-Key"], live = true }
+    legacy_status_page = { file = "legacy-status-page.yaml", channels = [], basic_auth = false, secret_headers = [], live = false }
+    staging_health     = { file = "staging-health.yaml", channels = [], basic_auth = false, secret_headers = [], live = false }
   }
 
   synthetic_check_docs = {

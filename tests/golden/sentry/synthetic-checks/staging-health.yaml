@@ -1,0 +1,49 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: staging-health
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+spec:
+  enabled: false
+  display:
+    name: Staging health
+  labels:
+    migrated_from: sentry
+    source_id: '28'
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Staging health
+    kind: http
+    spec:
+      request:
+        method: get
+        url: https://staging.example.com/health
+        headers: []
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: timing
+          spec:
+            type: total
+            operator: lte
+            value: 7000ms
+        - kind: status_code
+          spec:
+            operator: is_not
+            value: '503'
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 30m
+    locations:
+    - us-north-virginia
+    strategy: all_locations

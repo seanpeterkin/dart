@@ -1,3 +1,11 @@
 # Copy to terraform.tfvars and fill in. Never commit real secrets.
 notification_secrets = {
 }
+
+# Credential headers for synthetic checks (never written to the YAML files)
+synthetic_check_headers = {
+  # admin_api = {
+  #   "Authorization" = "..."
+  #   "X-Api-Key" = "..."
+  # }
+}
