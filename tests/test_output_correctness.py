@@ -61,6 +61,18 @@ class LogMeasureTest(unittest.TestCase):
         self.assertEqual(widgets[0]["queries"], [])
 
 
+class TimeSeriesTableSpecTest(unittest.TestCase):
+    # perses/plugins timeseriestable/schemas/time-series-table.cue: spec: close({selection?, actions?})
+    def test_table_panels_carry_only_schema_keys(self):
+        for t in ("toplist", "query_table", "change"):
+            dd = {"id": "d", "title": "T", "layout_type": "ordered", "widgets": [{"definition": {
+                "type": t, "title": t, "requests": [{"q": "avg:system.load.1{*} by {host}"}]}}]}
+            doc, _ = DashboardConverter(M, {}, DATADOG).convert(dd)
+            plugin = next(iter(doc["spec"]["panels"].values()))["spec"]["plugin"]
+            self.assertEqual(plugin["kind"], "TimeSeriesTable", t)
+            self.assertLessEqual(set(plugin["spec"]), {"selection", "actions"}, t)
+
+
 class NameCollisionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

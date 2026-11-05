@@ -51,6 +51,15 @@ def panel(title, plugin, queries=None):
     return {"kind": "Panel", "spec": spec}
 
 
+def panel_id(title, panels):
+    """A panel key from the title, unique among `panels` (`-2`, `-3`, ... on a clash)."""
+    base = slug(title, 40)
+    pid, n = base, 2
+    while pid in panels:
+        pid, n = f"{base}-{n}", n + 1
+    return pid
+
+
 def markdown_panel(title, text):
     return panel(title, {"kind": "Markdown", "spec": {"text": text}})
 

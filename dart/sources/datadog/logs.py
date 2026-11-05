@@ -82,6 +82,8 @@ def logs_selector(q, mapping, notes, extra=None):
 
 
 def logtable_filters(q, mapping, notes):
+    """Datadog log search -> LogTable filters (`?` is Datadog's one-character wildcard). Raises ValueError
+    when a term has no LogTable filter."""
     if _TV.search(q or ""):
         notes.append("template variables inside a log stream query are not applied to LogTable filters")
-    return core_logs.logtable_filters(parse_search(_TV.sub(" ", q or ""), mapping, notes), notes)
+    return core_logs.logtable_filters(parse_search(_TV.sub(" ", q or ""), mapping, notes), notes, q_wildcard=True)

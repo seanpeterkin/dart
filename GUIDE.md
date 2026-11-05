@@ -323,6 +323,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Composite, service check, SLO, event, process and RUM monitors | Not converted; the report suggests the Dash0 equivalent | Needs review |
 | Host map, SLO, service summary, event stream, iframe and image widgets | Markdown placeholder panel | Needs review |
 | Log aggregations over a measure (anything other than count) | Not converted | Needs review |
+| Log stream widgets whose search a LogTable filter cannot express (full-text search with a wildcard, or several full-text terms joined by OR) | Markdown placeholder panel | Needs review |
 
 Monitor options without a check-rule equivalent (`notify_no_data`, `evaluation_delay`, `renotify_interval` and similar) are listed per monitor in the report so you can decide how to handle them.
 

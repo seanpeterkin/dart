@@ -9,7 +9,7 @@ import re
 
 from ...core import assets
 from ...core.eventquery import build, series_name_format
-from ...core.logs import logtable_filters
+from ...core.logs import logtable_filters, logtable_plugin, logtable_query
 from ...core.model import Asset
 from .fields import APPROXIMATED, MANUAL, TRANSLATED, environment_filter
 from .options import project_filter, resolve_project
@@ -145,14 +145,11 @@ def _log_table(w, entry, title, qs, scope, ctx):
     t = _translate(entry, "count()", cond, None, scope, ctx, "logs")
     if t.status == MANUAL:
         return _manual(entry, "log filter not translatable", title)
-    terms = []
-    for f in t.query.filters:
-        if f.op not in ("is", "is_not") or any("?" in v for v in f.values):
-            return _manual(entry, f"`{f.key}` {f.op} {list(f.values)} is not expressible as a log table filter",
-                           title)
-        terms.append((f.key, f.op, list(f.values)))
     notes = []
-    filters = logtable_filters(terms, notes)
+    try:   # Sentry search has no `?` wildcard: it is a literal character
+        filters = logtable_filters([(f.key, f.op, list(f.values)) for f in t.query.filters], notes, q_wildcard=False)
+    except ValueError as e:
+        return _manual(entry, str(e), title)
     entry["status"] = worse(entry["status"], t.status)
     for n in notes:
         _approximate(entry, n)
@@ -160,14 +157,8 @@ def _log_table(w, entry, title, qs, scope, ctx):
     if shown:
         _approximate(entry, f"Sentry columns {', '.join(shown)} not carried over; Dash0 shows time, level, "
                             "service and body")
-    entry["queries"].append({"source": f"logs: {cond or ''}", "promql": f"LogTable filters: {filters}"})
-    cols = [{"key": "otel.log.time", "label": "Time", "colSize": "min-content"},
-            {"key": "otel.log.severity.range", "label": "Level", "colSize": "min-content"},
-            {"key": "service.name", "label": "Service", "colSize": "min-content"},
-            {"key": "otel.log.body", "label": "Message"}]
-    return assets.panel(title, {"kind": "LogTable", "spec": {
-        "activeColumns": cols, "filters": filters, "showAttributePreview": True,
-        "sort": {"sortField": "otel.log.time", "sortDirection": "desc"}}})
+    entry["queries"].append({"source": f"logs: {cond or ''}", "promql": logtable_query(filters)})
+    return assets.panel(title, logtable_plugin(filters))
 
 
 def _plugin(dt, units, entry):
@@ -267,14 +258,6 @@ def _layout(w):
     return (x, y, wd, h) if x >= 0 and y >= 0 and wd >= 1 and h >= 1 and x + wd <= SENTRY_COLS else None
 
 
-def _pid(title, panels):
-    base = assets.slug(title, 40)
-    pid, n = base, 2
-    while pid in panels:
-        pid, n = f"{base}-{n}", n + 1
-    return pid
-
-
 def convert_dashboard(d, ctx) -> Asset:
     """One Sentry dashboard -> an Asset holding the Perses dashboard and one report row per widget."""
     did = str(d.get("id", ""))
@@ -295,7 +278,7 @@ def convert_dashboard(d, ctx) -> Asset:
         entry = {"widget": wtitle, "type": "dashboard" if missing else f"{wt}/{dt}" if wt else str(dt),
                  "status": TRANSLATED, "notes": [], "queries": []}
         panel = _manual(entry, missing, wtitle) if missing else _widget(w, scope, ctx, entry, wtitle)
-        pid = _pid(wtitle, panels)
+        pid = assets.panel_id(wtitle, panels)
         panels[pid] = panel
         entry["panel_id"] = pid
         rows.append(entry)

@@ -1,6 +1,8 @@
 """Datadog log search translation. vlad-dash0/migration-tool#3, group 2."""
 import unittest
 
+from dart.sources.datadog import SOURCE
+from dart.sources.datadog.dashboards import DashboardConverter
 from dart.sources.datadog.logs import logs_selector, logtable_filters, tokenize
 from dart.sources.datadog.mapping import Mapping
 
@@ -72,6 +74,47 @@ class LogTableWildcardTest(unittest.TestCase):
             for flt in self.f(q):
                 self.assertNotIn("*", str(flt.get("values", "")), q)
                 self.assertNotIn(flt["operator"], ("is", "is_one_of", "is_not", "is_not_one_of"), q)
+
+
+
+class LogTableExistsAndQuestionMarkTest(unittest.TestCase):
+    """Datadog `@a:*` is "has the attribute"; `?` is Datadog's single-character wildcard."""
+
+    def f(self, q):
+        return logtable_filters(q, M, [])
+
+    def test_any_value_is_set(self):
+        self.assertEqual(self.f("@payment.id:*"), [{"key": "payment.id", "operator": "is_set"}])
+        self.assertEqual(self.f("-@payment.id:*"), [{"key": "payment.id", "operator": "is_not_set"}])
+
+    def test_question_mark_is_a_single_character_wildcard(self):
+        self.assertEqual(self.f("@region:eu?"), [{"key": "region", "operator": "matches", "value": "^(?:eu.)$"}])
+
+    def test_wildcard_in_full_text_is_refused(self):
+        for q in ("err*", "time?out"):
+            with self.assertRaises(ValueError, msg=q):
+                self.f(q)
+
+
+class LogStreamRefusalTest(unittest.TestCase):
+    def test_untranslatable_log_stream_is_manual_with_a_note(self):
+        dd = {"id": "d", "title": "T", "layout_type": "ordered", "widgets": [{"definition": {
+            "type": "log_stream", "title": "errors", "query": "service:web err*"}}]}
+        doc, widgets = DashboardConverter(M, {}, SOURCE.info).convert(dd)
+        panel = next(iter(doc["spec"]["panels"].values()))
+        self.assertEqual(panel["spec"]["plugin"]["kind"], "Markdown")
+        self.assertEqual(widgets[0]["status"], "manual")
+        self.assertTrue(any("err*" in n for n in widgets[0]["notes"]), widgets[0]["notes"])
+
+    def test_plain_log_stream_still_translates(self):
+        dd = {"id": "d", "title": "T", "layout_type": "ordered", "widgets": [{"definition": {
+            "type": "log_stream", "title": "errors", "query": "service:web @payment.id:*"}}]}
+        doc, widgets = DashboardConverter(M, {}, SOURCE.info).convert(dd)
+        panel = next(iter(doc["spec"]["panels"].values()))
+        self.assertEqual(panel["spec"]["plugin"]["spec"]["filters"],
+                         [{"key": "service.name", "operator": "is", "value": "web"},
+                          {"key": "payment.id", "operator": "is_set"}])
+        self.assertEqual(widgets[0]["status"], "translated")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 import re
 
 from ...core import assets
+from ...core.logs import logtable_columns, logtable_plugin, logtable_query
 from ...core.promql import to_label
 from . import ddquery as dq
 from .logs import logs_selector, logtable_filters
@@ -77,7 +78,7 @@ class DashboardConverter:
         d = w.get("definition", {})
         t = d.get("type")
         title = d.get("title") or (t.replace("_", " ").title() if t else "Panel")
-        pid = self._pid(title)
+        pid = assets.panel_id(title, self.panels)
         entry = {"widget": title, "type": t, "group": group, "status": "translated", "notes": [], "queries": []}
         self.report.append(entry)
         try:
@@ -90,13 +91,6 @@ class DashboardConverter:
             return None
         self.panels[pid] = panel
         entry["panel_id"] = pid
-        return pid
-
-    def _pid(self, title):
-        base = assets.slug(title, 40)
-        pid, n = base, 2
-        while pid in self.panels:
-            pid, n = f"{base}-{n}", n + 1
         return pid
 
     def _build(self, t, d, entry):
@@ -149,7 +143,8 @@ class DashboardConverter:
             if t == "change":
                 entry["status"] = "approximated" if entry["status"] == "translated" else entry["status"]
                 entry["notes"].append("change widget shown as a table of current values")
-            return {"kind": "TimeSeriesTable", "spec": {"format": {"unit": "decimal", "decimalPlaces": 2}}}
+            # perses/plugins TimeSeriesTable spec is closed (selection, actions): no format key exists
+            return {"kind": "TimeSeriesTable", "spec": {}}
         if t == "sunburst":
             return {"kind": "PieChart", "spec": {"calculation": "sum", "format": {"unit": "decimal", "shortValues": True}}}
         if t in ("heatmap", "distribution"):
@@ -252,11 +247,15 @@ class DashboardConverter:
 
     def _log_stream(self, d, entry):
         notes = []
-        filters = logtable_filters(d.get("query", ""), self.mapping, notes)
-        cols = [{"key": "otel.log.time", "label": "Time", "colSize": "min-content"},
-                {"key": "otel.log.severity.range", "label": "Level", "colSize": "min-content"},
-                {"key": "service.name", "label": "Service", "colSize": "min-content"},
-                {"key": "otel.log.body", "label": "Message"}]
+        title = d.get("title") or "Logs"
+        try:
+            filters = logtable_filters(d.get("query", ""), self.mapping, notes)
+        except ValueError as e:   # a filter that would show different logs: placeholder, never a wrong table
+            entry["status"] = "manual"
+            entry["notes"].extend(notes + [str(e)])
+            return assets.markdown_panel(title, "**Not migrated automatically.**\n\n"
+                                         + "\n".join(f"- {n}" for n in entry["notes"]))
+        cols = logtable_columns()
         for c in d.get("columns") or []:
             if c in ("service", "host", "status"):
                 if c == "host":
@@ -265,10 +264,8 @@ class DashboardConverter:
             key = self.mapping.log_field(c)
             cols.append({"key": key, "label": c.lstrip("@"), "colSize": "min-content"})
         entry["notes"].extend(notes)
-        entry["queries"].append({"source": f"logs: {d.get('query', '')}", "promql": f"LogTable filters: {filters}"})
-        return {"kind": "Panel", "spec": {"display": {"name": d.get("title") or "Logs"}, "plugin": {
-            "kind": "LogTable", "spec": {"activeColumns": cols, "filters": filters, "showAttributePreview": True,
-                                         "sort": {"sortField": "otel.log.time", "sortDirection": "desc"}}}}}
+        entry["queries"].append({"source": f"logs: {d.get('query', '')}", "promql": logtable_query(filters)})
+        return assets.panel(title, logtable_plugin(filters, cols))
 
     # -------------------------------------------------------------------- layout
     def _place(self, pid, w, auto, free):
