@@ -64,7 +64,9 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
             L.append(f"Dash0: `{m['promql']}` {_vbadge(v)}")
         if m.get("channels"):
             L[-1] = L[-1].rstrip() + "  "   # a line break before the channels line
-            L.append("Channels: " + ", ".join(f"`{channel_display(c)}`" for c in m["channels"]))
+            names = ", ".join(f"`{channel_display(c)}`" for c in m["channels"])
+            # the writer sets `file` exactly when there is a Dash0 document, so only then is routing wired
+            L.append(f"Channels: {names}" if "file" in m else f"Would route to: {names} (no Dash0 rule created)")
         for n in m["notes"]:
             L.append(f"- {n}")
         L.append("")

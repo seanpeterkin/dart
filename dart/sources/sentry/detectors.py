@@ -148,11 +148,13 @@ def query_obj(det):
 
 def enabled_note(enabled):
     """(status, note or None) for a detector's `enabled`: a disabled one says so; an absent or non-boolean
-    one is created disabled, approximated."""
+    one is created disabled, approximated, saying which (as workflows' _disabled does)."""
     if enabled is False:
         return TRANSLATED, "disabled in Sentry"
-    if enabled is not True:
+    if enabled is None:
         return APPROXIMATED, "enabled state missing from export; created disabled"
+    if enabled is not True:
+        return APPROXIMATED, f"enabled value {enabled!r} is not a boolean; created disabled"
     return TRANSLATED, None
 
 

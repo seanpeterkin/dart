@@ -71,7 +71,7 @@ Datadog (query alert): `avg(last_5m):avg:checkout.latency{env:prod} ** 2 > 1`
 
 ### 🔴 Checkout composite
 Datadog (composite): `1000001 && 1000002`  
-Channels: `@pagerduty-checkout-oncall`
+Would route to: `@pagerduty-checkout-oncall` (no Dash0 rule created)
 - composite monitors combine other monitors; recreate as one PromQL expression with `and`/`or`
 
 ### 🔴 Checkout log volume (dashboard range)

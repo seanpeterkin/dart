@@ -11,9 +11,12 @@ SLACK = {"id": "slack-1-ops", "display": "Slack #ops (integration 1)", "type": "
 EMAIL = {"id": "jane@example.com", "display": "jane@example.com", "type": "email_v2", "target": "jane@example.com"}
 
 
-def _alert(name, channels, promql="up > $__threshold"):
-    return {"name": name, "type": "metric_issue", "query": "count()", "status": "translated", "notes": ["a note"],
-            "promql": promql, "channels": channels}
+def _alert(name, channels, promql="up > $__threshold", file="rule.yaml", status="translated"):
+    entry = {"name": name, "type": "metric_issue", "query": "count()", "status": status, "notes": ["a note"],
+             "promql": promql, "channels": channels}
+    if file:   # the writer sets `file` exactly when the entry has a Dash0 document
+        entry["file"] = file
+    return entry
 
 
 def _markdown(alerts, channels):
@@ -42,6 +45,20 @@ class ReportChannelsTest(unittest.TestCase):
         at = lines.index("### ✅ Issue alert")
         self.assertEqual(lines[at + 1:at + 3], ["Sentry (metric_issue): `count()`  ",
                                                 "Channels: `jane@example.com`"])
+
+    def test_entry_without_a_rule_says_its_channels_are_not_wired(self):
+        lines = _markdown([_alert("Issue alert", [SLACK, EMAIL], promql=None, file=None, status="manual")],
+                          {"slack_1_ops": SLACK, "jane": EMAIL})
+        at = lines.index("### 🔴 Issue alert")
+        self.assertEqual(lines[at + 1:at + 3], [
+            "Sentry (metric_issue): `count()`  ",
+            "Would route to: `Slack #ops (integration 1)`, `jane@example.com` (no Dash0 rule created)"])
+        self.assertFalse([ln for ln in lines if ln.startswith("Channels:")])
+
+    def test_manual_entry_with_a_placeholder_rule_keeps_channels(self):
+        lines = _markdown([_alert("Placeholder", [EMAIL], status="manual")], {"jane": EMAIL})
+        at = lines.index("### 🔴 Placeholder")
+        self.assertEqual(lines[at + 3], "Channels: `jane@example.com`")
 
     def test_alert_without_channels_has_no_channels_line(self):
         lines = _markdown([_alert("Unrouted", [])], {})

@@ -104,7 +104,7 @@ Sentry (cron): `crontab 0 2 * * *`
 
 ### 🔴 Error Monitor
 Sentry (error)  
-Channels: `jane@example.com`
+Would route to: `jane@example.com` (no Dash0 rule created)
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
 - workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes
 - workflow 40: limited to environment `prod`; the Dash0 channels are not
@@ -130,7 +130,7 @@ Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", depl
 
 ### 🔴 New issues in backend
 Sentry (workflow)  
-Channels: `jane@example.com`
+Would route to: `jane@example.com` (no Dash0 rule created)
 - Sentry issue alert (trigger first_seen_event) has no Dash0 equivalent; recreate it by hand or keep it in Sentry
 - connected to detector 22 of type `error`
 - workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes
