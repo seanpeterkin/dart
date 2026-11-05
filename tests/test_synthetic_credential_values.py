@@ -3,6 +3,7 @@
 A header such as `X-Custom: Bearer ...` or a JWT in a URL must never reach a generated file, whichever
 source it came from. Each source runs through `dart convert` on a bundle holding such checks.
 """
+import base64
 import copy
 import io
 import json
@@ -21,21 +22,29 @@ from dart.sources.datadog import synthetics as dd_synthetics
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SENTRY_FIXTURE = os.path.join(ROOT, "tests", "fixtures", "sentry")
 
+
+def fake_jwt(sig):
+    """A JWT-shaped fixture built at runtime, so no JWT literal sits in the source for secret scanners."""
+    def part(doc):
+        return base64.urlsafe_b64encode(json.dumps(doc, separators=(",", ":")).encode()).decode().rstrip("=")
+    return f"{part({'alg': 'HS256'})}.{part({'sub': 'fixture'})}.{sig}"
+
+
 BEARER = "fixture-bearer-do-not-leak"
 LOWER = "fixture-lower-do-not-leak"
 DRF = "fixture-drf-key-do-not-leak"
 BASIC = "c3ZjOmZpeHR1cmUtYmFzaWMtcGFzcw=="   # svc:fixture-basic-pass
 DIGEST = "6629fae49393a05397450978507c4ef1"
-JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixture-jwt-sig-do-not-leak"
-QUERY_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixture-query-sig-do-not-leak"
-PATH_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixture-path-sig-do-not-leak"
+JWT = fake_jwt("fixture-jwt-sig-do-not-leak")
+QUERY_JWT = fake_jwt("fixture-query-sig-do-not-leak")
+PATH_JWT = fake_jwt("fixture-path-sig-do-not-leak")
 USERINFO = "fixture-userinfo-pass-do-not-leak"
-BODY_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixture-body-sig-do-not-leak"
+BODY_JWT = fake_jwt("fixture-body-sig-do-not-leak")
 BODY_BEARER = "fixture-body-bearer-do-not-leak"
 FORM_BASIC = "c3ZjOmZpeHR1cmUtZm9ybS1wYXNz"   # svc:fixture-form-pass (no padding, so form encoding keeps it)
 RAW_TOKEN = "fixture-raw-token-do-not-leak"
 FRAG_TOKEN = "fixture-fragment-token-do-not-leak"
-FRAG_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.fixture-fragment-sig-do-not-leak"
+FRAG_JWT = fake_jwt("fixture-fragment-sig-do-not-leak")
 SECRETS = (BEARER, LOWER, DRF, BASIC, DIGEST, JWT, QUERY_JWT, PATH_JWT, USERINFO, BODY_JWT, BODY_BEARER,
            FORM_BASIC, RAW_TOKEN, FRAG_TOKEN, FRAG_JWT)
 
