@@ -7,9 +7,9 @@ API subtypes (ssl, tcp, dns, icmp, grpc, websocket, udp, multi-step) are reporte
 for manual follow-up.
 """
 import re
-from urllib.parse import parse_qsl, urlsplit
 
 from ...core import assets
+from ...core import synthetics as core
 from ...core.promql import to_label
 from .monitors import parse_handles
 
@@ -38,15 +38,8 @@ STR_OPS = {"is": "is", "isNot": "is_not", "contains": "contains", "doesNotContai
            "matches": "matches", "doesNotMatch": "does_not_match", "isInMoreDaysThan": None}
 NUM_OPS = {"is": "is", "isNot": "is_not", "lessThan": "lt", "lessThanOrEqual": "lte",
            "moreThan": "gt", "moreThanOrEqual": "gte"}
-BODY_KINDS = {"application/json": "json", "text/plain": "raw", "text/html": "raw", "text/xml": "raw",
-              "application/xml": "raw", "application/x-www-form-urlencoded": "form", "graphql": "graphql",
-              "application/graphql": "graphql"}
 _DD_VAR = re.compile(r"\{\{\s*[A-Z0-9_.]+\s*\}\}")
-# Header names, query parameters and body fields whose values are credentials. Their values never reach
-# the YAML or the report: headers are injected by Terraform, the rest make the test manual.
-_SECRET_NAME = re.compile(r"(?i)^(authorization|proxy-authorization|cookie)$|api[-_]?key|token|secret|auth|"
-                          r"passw(or)?d|signature|session")
-_SECRET_FIELD = re.compile(r"""(?i)["']?[\w.-]*(api[-_]?key|token|secret|passw(or)?d|authorization)[\w.-]*["']?\s*[:=]""")
+# Credentials (core.synthetics): header values are injected by Terraform, the rest make the test manual.
 
 
 def map_locations(dd_locations, notes, flags=None):
@@ -67,32 +60,17 @@ def map_locations(dd_locations, notes, flags=None):
                     flags.add("approximated")
                     break
         if not d0:
-            notes.append(f"unknown location `{loc}`; using `us-north-virginia`")
+            notes.append(f"unknown location `{loc}`; using `{core.FALLBACK_LOCATION}`")
             flags.add("approximated")
-            d0 = "us-north-virginia"
+            d0 = core.FALLBACK_LOCATION
         if d0 not in out:
             out.append(d0)
-    return out or ["us-north-virginia"]
+    return out or [core.FALLBACK_LOCATION]
 
 
 def redact_url(url):
-    """The URL with credential query values and userinfo replaced, for the report; and whether any were found."""
-    try:
-        parts = urlsplit(url or "")
-    except ValueError:
-        return url, False
-    found = False
-    netloc = parts.netloc
-    if "@" in netloc:
-        netloc, found = "REDACTED@" + netloc.rsplit("@", 1)[1], True
-    query = []
-    for k, v in parse_qsl(parts.query, keep_blank_values=True):
-        if _SECRET_NAME.search(k) and v and not _DD_VAR.fullmatch(v):
-            v, found = "REDACTED", True
-        query.append(f"{k}={v}")
-    if not found:
-        return url, False
-    return parts._replace(netloc=netloc, query="&".join(query)).geturl(), True
+    """core.synthetics.redact_url; a Datadog global variable (`{{ TOKEN }}`) is a placeholder, not a secret."""
+    return core.redact_url(url, keep=_DD_VAR)
 
 
 def convert_assertion(a, notes):
@@ -153,35 +131,26 @@ class SyntheticsConverter:
         cfg = test.get("config") or {}
         req = cfg.get("request") or {}
         opts = test.get("options") or {}
-        if secret_url or (req.get("body") and _SECRET_FIELD.search(req["body"])):
+        if secret_url or core.secret_in_body(req.get("body")):
             # A credential in the URL or body cannot be injected by Terraform; write nothing that holds it.
             entry["status"] = "manual"
-            where = "the URL" if secret_url else "the request body"
-            notes.append(f"{where} contains a credential; recreate the check by hand and keep the secret "
-                         "out of version control")
+            notes.append(core.credential_note("the URL" if secret_url else "the request body"))
             return None, entry
         flags = set()   # approximated: behaviour differs; manual: needs a person before it can run
         method = (req.get("method") or "GET").lower()
-        if method not in ("get", "post", "put", "delete", "head", "patch"):
+        if method not in core.METHODS:
             notes.append(f"method {method.upper()} not supported; using GET")
             flags.add("approximated")
             method = "get"
 
-        headers, secret_headers = [], []
         # by name, so the output does not depend on the key order of the bundle JSON
-        for k, v in sorted((req.get("headers") or {}).items(), key=lambda kv: (kv[0].lower(), kv[0])):
-            if _SECRET_NAME.search(k):
-                secret_headers.append(k)
-                v = ""
-            headers.append({"name": k, "value": str(v)})
+        headers, secret_headers = core.redact_headers(
+            sorted((req.get("headers") or {}).items(), key=lambda kv: (kv[0].lower(), kv[0])))
         if secret_headers:
             # Never write header credentials into YAML that gets committed. Terraform injects them from
             # var.synthetic_check_headers; until then the check is created disabled.
             entry["secret_headers"] = secret_headers
-            notes.append(f"header{'s' if len(secret_headers) > 1 else ''} "
-                         f"{', '.join(f'`{h}`' for h in secret_headers)} not exported; the check stays disabled "
-                         "until the values are set in the Terraform variable `synthetic_check_headers` "
-                         "(or in the YAML before `dash0 apply`)")
+            notes.append(core.secret_headers_note(secret_headers))
             flags.add("approximated")
 
         request = {
@@ -194,13 +163,9 @@ class SyntheticsConverter:
             "tracing": {"addTracingHeaders": False},
         }
         if req.get("body"):
-            kind = BODY_KINDS.get((req.get("bodyType") or "text/plain").lower(), "raw")
-            content = req["body"]
-            if len(content) > 2048:
-                notes.append("request body longer than 2048 characters was truncated")
+            request["body"], truncated = core.request_body(req["body"], core.body_kind(req.get("bodyType")), notes)
+            if truncated:
                 flags.add("approximated")
-                content = content[:2048]
-            request["body"] = {"kind": kind, "spec": {"content": content}}
         auth = req.get("basicAuth") or {}
         if auth.get("username"):
             if auth.get("type", "web") != "web":
@@ -234,7 +199,7 @@ class SyntheticsConverter:
             notes.append("no status code assertion in Datadog; none added")
         retry = opts.get("retry") or {}
         retries = ({"kind": "fixed", "spec": {"attempts": int(retry.get("count", 0)), "delay": f"{int(retry.get('interval', 300))}ms"}}
-                   if retry.get("count") else {"kind": "off", "spec": {}})
+                   if retry.get("count") else core.no_retries())
         if (opts.get("min_location_failed") or 1) > 1:
             notes.append(f"Datadog alerted only when {opts['min_location_failed']} locations failed; Dash0 evaluates each location")
             flags.add("approximated")

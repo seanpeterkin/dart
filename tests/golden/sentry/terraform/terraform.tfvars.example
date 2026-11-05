@@ -5,3 +5,11 @@ notification_secrets = {
   # slack_1_backend_alerts = "..."   # slack for Slack #backend-alerts (integration 1)
   # teams_3_web_oncall = "..."   # teams for Microsoft Teams web-oncall (integration 3)
 }
+
+# Credential headers for synthetic checks (never written to the YAML files)
+synthetic_check_headers = {
+  # admin_api = {
+  #   "Authorization" = "..."
+  #   "X-Api-Key" = "..."
+  # }
+}

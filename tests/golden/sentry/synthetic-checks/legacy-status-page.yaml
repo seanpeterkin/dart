@@ -1,0 +1,45 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: legacy-status-page
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+spec:
+  enabled: false
+  display:
+    name: Legacy status page
+  labels:
+    migrated_from: sentry
+    source_id: '27'
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Legacy status page
+    kind: http
+    spec:
+      request:
+        method: head
+        url: https://status.example.com/
+        headers: []
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: timing
+          spec:
+            type: total
+            operator: lte
+            value: 2500ms
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 2m
+    locations:
+    - us-north-virginia
+    strategy: all_locations

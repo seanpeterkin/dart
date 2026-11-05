@@ -35,7 +35,6 @@ _FILL_FNS = ("count", "rate", "error_ratio")
 _THRESHOLD_TYPE = {0: "above", 1: "below", 2: "above and below"}
 _ISSUE_NOTE = "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent"
 _CRON_NOTE = "Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry"
-_UPTIME_NOTE = "uptime conversion not available yet"
 
 
 @dataclass(frozen=True)
@@ -156,12 +155,11 @@ def convert_detector(det, ctx: Ctx) -> Tuple[str, Asset]:
     t = det.get("type")
     if t == METRIC:
         return CHECK_RULES, _metric(det, ctx)
+    if t == UPTIME:
+        from .uptime import convert_uptime   # uptime.py imports this module's helpers
+        return SYNTHETIC_CHECKS, convert_uptime(det, ctx)
     name, notes = _name(det, "detector")
     sid = str(det.get("id", ""))
-    if t == UPTIME:
-        entry = {"name": name, "id": det.get("id"), "type": "uptime", "url": _query_obj(det).get("url"),
-                 "status": MANUAL, "notes": notes + [_UPTIME_NOTE]}
-        return SYNTHETIC_CHECKS, Asset(name=name, source_id=sid, report=entry)
     if t == CRON:
         cfg = _query_obj(det).get("config")
         cfg = cfg if isinstance(cfg, dict) else {}

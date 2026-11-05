@@ -5,7 +5,7 @@
 | Dashboards | 0 | | | |
 | Widgets | 0 | 0 | 0 | 0 |
 | Alerts | 15 | 0 | 7 | 8 |
-| Synthetic tests | 1 | 0 | 0 | 1 |
+| Synthetic tests | 5 | 0 | 4 | 1 |
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
@@ -134,6 +134,10 @@ Sentry (workflow)
 
 | Test | Sentry type | Status | Dash0 schedule | Test run in Dash0 | Notes |
 |---|---|---|---|---|---|
-| Web health | uptime | 🔴 |  |  | uptime conversion not available yet<br>no Sentry alert connected, so no notification channel |
+| Web health | uptime | 🟡 | every 1m from us-north-virginia |  | Sentry default 2xx success criterion made explicit (verify)<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 3 consecutive failures; Dash0 alerts on the first failed run<br>Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)<br>no Sentry alert connected, so no notification channel |
+| Orders API | uptime | 🟡 | every 5m from us-north-virginia |  | status code assertion that always passes dropped<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 2 consecutive successes; Dash0 resolves on the first successful run<br>auto-detected by Sentry<br>no Sentry alert connected, so no notification channel |
+| Admin API | uptime | 🟡 | every 10m from us-north-virginia |  | headers `Authorization`, `X-Api-Key` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 2 consecutive failures; Dash0 alerts on the first failed run<br>Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)<br>no Sentry alert connected, so no notification channel |
+| Legacy status page | uptime | 🔴 | every 2m from us-north-virginia |  | `or` assertion has no Dash0 equivalent (a check passes only if every assertion does); the check is created disabled<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>no Sentry alert connected, so no notification channel |
+| Staging health | uptime | 🟡 | every 30m from us-north-virginia |  | Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry environment `staging` not carried over (Dash0 synthetic checks have no environment)<br>disabled in Sentry<br>no Sentry alert connected, so no notification channel |
 
 ## Dashboards

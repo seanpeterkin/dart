@@ -398,13 +398,122 @@
       "id": "20",
       "type": "uptime",
       "url": "https://web.example.com/health",
-      "status": "manual",
+      "status": "approximated",
       "notes": [
-        "uptime conversion not available yet",
+        "Sentry default 2xx success criterion made explicit (verify)",
+        "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
+        "Sentry waited for 3 consecutive failures; Dash0 alerts on the first failed run",
+        "Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)",
         "no Sentry alert connected, so no notification channel"
       ],
+      "dash0": {
+        "interval": "1m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 3
+      },
       "actions": [],
-      "channels": []
+      "channels": [],
+      "file": "web-health.yaml"
+    },
+    {
+      "name": "Orders API",
+      "id": "25",
+      "type": "uptime",
+      "url": "https://api.example.com/orders/probe",
+      "status": "approximated",
+      "notes": [
+        "status code assertion that always passes dropped",
+        "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
+        "Sentry waited for 2 consecutive successes; Dash0 resolves on the first successful run",
+        "auto-detected by Sentry",
+        "no Sentry alert connected, so no notification channel"
+      ],
+      "auto_detected": true,
+      "dash0": {
+        "interval": "5m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 4
+      },
+      "actions": [],
+      "channels": [],
+      "file": "orders-api.yaml"
+    },
+    {
+      "name": "Admin API",
+      "id": "26",
+      "type": "uptime",
+      "url": "https://admin.example.com/api/ping",
+      "status": "approximated",
+      "notes": [
+        "headers `Authorization`, `X-Api-Key` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)",
+        "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
+        "Sentry waited for 2 consecutive failures; Dash0 alerts on the first failed run",
+        "Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)",
+        "no Sentry alert connected, so no notification channel"
+      ],
+      "secret_headers": [
+        "Authorization",
+        "X-Api-Key"
+      ],
+      "dash0": {
+        "interval": "10m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 2
+      },
+      "actions": [],
+      "channels": [],
+      "file": "admin-api.yaml"
+    },
+    {
+      "name": "Legacy status page",
+      "id": "27",
+      "type": "uptime",
+      "url": "https://status.example.com/",
+      "status": "manual",
+      "notes": [
+        "`or` assertion has no Dash0 equivalent (a check passes only if every assertion does); the check is created disabled",
+        "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
+        "no Sentry alert connected, so no notification channel"
+      ],
+      "dash0": {
+        "interval": "2m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 1
+      },
+      "actions": [],
+      "channels": [],
+      "file": "legacy-status-page.yaml"
+    },
+    {
+      "name": "Staging health",
+      "id": "28",
+      "type": "uptime",
+      "url": "https://staging.example.com/health",
+      "status": "approximated",
+      "notes": [
+        "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
+        "Sentry environment `staging` not carried over (Dash0 synthetic checks have no environment)",
+        "disabled in Sentry",
+        "no Sentry alert connected, so no notification channel"
+      ],
+      "dash0": {
+        "interval": "30m",
+        "locations": [
+          "us-north-virginia"
+        ],
+        "assertions": 2
+      },
+      "actions": [],
+      "channels": [],
+      "file": "staging-health.yaml"
     }
   ],
   "channels": {

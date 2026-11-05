@@ -467,7 +467,8 @@ class ConvertBundleTest(unittest.TestCase):
         got = sorted(ids(r.check_rules) + ids(r.synthetic_checks))
         want = sorted([d["id"] for d in fixture("detectors.json")] + ["40"])
         self.assertEqual(got, want)
-        self.assertEqual(ids(r.synthetic_checks), ["20"])
+        self.assertEqual(ids(r.synthetic_checks), [d["id"] for d in fixture("detectors.json")
+                                                   if d["type"] == "uptime_domain_failure"])
         wf = [a for a in r.check_rules if a.report["type"] == "workflow"]
         self.assertEqual(ids(wf), ["40"])
         self.assertEqual(wf[0].report["status"], "manual")
