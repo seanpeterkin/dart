@@ -51,6 +51,21 @@ def panel(title, plugin, queries=None):
     return {"kind": "Panel", "spec": spec}
 
 
+def panel_id(title, panels):
+    """A panel key from the title, unique among `panels` (`-2`, `-3`, ... on a clash)."""
+    base = slug(title, 40)
+    pid, n = base, 2
+    while pid in panels:
+        pid, n = f"{base}-{n}", n + 1
+    return pid
+
+
+def table_plugin():
+    """A TimeSeriesTable plugin. Its Perses spec is closed (perses/plugins time-series-table.cue: `selection`,
+    `actions`), so no unit or format can be set."""
+    return {"kind": "TimeSeriesTable", "spec": {}}
+
+
 def markdown_panel(title, text):
     return panel(title, {"kind": "Markdown", "spec": {"text": text}})
 

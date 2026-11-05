@@ -2,6 +2,7 @@
 import re
 
 from .dash0 import Dash0
+from .logs import LOGTABLE_QUERY
 
 
 def _for_validation(expr):
@@ -28,7 +29,7 @@ def queries(dash_reports, rule_reports):
     for d in dash_reports:
         for w in d["widgets"]:
             for q in w["queries"]:
-                if not q["promql"].startswith("LogTable"):
+                if not q["promql"].startswith(LOGTABLE_QUERY):
                     q["validate"] = check(q["promql"])
     for m in rule_reports:
         if m.get("promql"):

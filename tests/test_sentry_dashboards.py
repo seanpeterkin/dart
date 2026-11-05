@@ -115,6 +115,8 @@ class DisplayTypeTest(unittest.TestCase):
         area, table, top5, top3 = panels(a)
         self.assertEqual(area["spec"]["plugin"]["kind"], "TimeSeriesChart")
         self.assertEqual(table["spec"]["plugin"]["kind"], "TimeSeriesTable")
+        # perses/plugins time-series-table.cue: spec is closed (selection, actions)
+        self.assertLessEqual(set(table["spec"]["plugin"]["spec"]), {"selection", "actions"})
         self.assertIn("[$__range]", exprs(table)[0])
         self.assertTrue(exprs(top5)[0].startswith("topk(5, "), exprs(top5))
         self.assertTrue(exprs(top3)[0].startswith("topk(3, "), exprs(top3))
@@ -250,6 +252,42 @@ class FilterTest(unittest.TestCase):
         _, rows = convert(dash(wid(), filters={"releaseId": ["42"]}))
         self.assertEqual(rows[0]["status"], "manual")
         self.assertIn("releaseId", " ".join(rows[0]["notes"]))
+
+
+class LogTableFilterTest(unittest.TestCase):
+    """Sentry log-list filters reach the LogTable with Sentry's meaning, or the widget is manual."""
+
+    def log_table(self, conditions):
+        a, rows = convert(dash(wid("table", [], conditions, widget_type="logs")))
+        return panels(a)[0]["spec"]["plugin"], rows[0]
+
+    def test_has_is_set_and_not_has_is_not_set(self):
+        for cond, op in (("has:environment", "is_set"), ("!has:environment", "is_not_set")):
+            plugin, row = self.log_table(cond)
+            self.assertEqual(plugin["spec"]["filters"], [{"key": "deployment.environment.name", "operator": op}], cond)
+            self.assertEqual(row["status"], "translated", cond)
+
+    def test_question_mark_is_a_literal_character(self):
+        cases = (("environment:a?b", {"key": "deployment.environment.name", "operator": "is", "value": "a?b"}),
+                 ("environment:prod*", {"key": "deployment.environment.name", "operator": "starts_with",
+                                        "value": "prod"}),
+                 ("environment:p*?x", {"key": "deployment.environment.name", "operator": "matches",
+                                       "value": "^(?:p.*\\?x)$"}),
+                 ('message:"a?b"', {"key": "otel.log.body", "operator": "contains", "value": "a?b"}))
+        for cond, flt in cases:
+            plugin, _ = self.log_table(cond)
+            self.assertEqual(plugin["spec"]["filters"], [flt], cond)
+
+    def test_wildcard_in_full_text_is_manual_with_a_note(self):
+        plugin, row = self.log_table("err*")
+        self.assertEqual(plugin["kind"], "Markdown")
+        self.assertEqual(row["status"], "manual")
+        self.assertTrue(any("err*" in n and "log table" in n for n in row["notes"]), row["notes"])
+
+    def test_plain_filter_still_translates(self):
+        plugin, _ = self.log_table("environment:prod")
+        self.assertEqual(plugin["spec"]["filters"],
+                         [{"key": "deployment.environment.name", "operator": "is", "value": "prod"}])
 
 
 class DashboardTest(unittest.TestCase):

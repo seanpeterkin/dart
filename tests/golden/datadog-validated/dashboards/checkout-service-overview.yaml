@@ -184,10 +184,7 @@ spec:
           name: Top endpoints by hits
         plugin:
           kind: TimeSeriesTable
-          spec:
-            format:
-              unit: decimal
-              decimalPlaces: 2
+          spec: {}
         queries:
         - kind: TimeSeriesQuery
           spec:
@@ -203,10 +200,7 @@ spec:
           name: p95 latency by service
         plugin:
           kind: TimeSeriesTable
-          spec:
-            format:
-              unit: decimal
-              decimalPlaces: 2
+          spec: {}
         queries:
         - kind: TimeSeriesQuery
           spec:
