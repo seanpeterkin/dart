@@ -118,11 +118,22 @@ def _shape_problem(name, doc):
         return None
     if not isinstance(doc, list) or not all(isinstance(i, dict) for i in doc):
         return "is not a list of objects"
-    if name == "projects.json":
+    if name in ("projects.json", "teams.json"):
         for p in doc:
             pid, slug = p.get("id"), p.get("slug")
             if not (isinstance(slug, str) and slug) or not isinstance(pid, (str, int)) or isinstance(pid, bool):
-                return f"project {p!r} needs a string `slug` and a string or integer `id`"
+                return f"{name[:-6]} {p!r} needs a string `slug` and a string or integer `id`"
+    if name == "members.json":
+        for m in doc:
+            if not isinstance(m.get("user_id"), str) or not isinstance(m.get("email"), (str, type(None))) \
+                    or not (m.get("teams") is None or _strings(m.get("teams"))):
+                return f"member {m!r} needs a string `user_id`, a string or null `email` and a list or null `teams`"
+    if name == "workflows.json":   # links name workflows by id: two with one id would be ambiguous
+        from .actions import as_id
+        seen = [as_id(w.get("id")) for w in doc if as_id(w.get("id"))]
+        twice = sorted({i for i in seen if seen.count(i) > 1}, key=_id_key)
+        if twice:
+            return f"lists workflow {', '.join(twice)} more than once"
     return None
 
 
@@ -365,7 +376,7 @@ class SentrySource(Source):
         """Detectors -> check rules (uptime: synthetic checks); everything else is reported for review.
         The export.json stamp is compared before and after reading, so a bundle an export published into
         meanwhile is refused instead of converted half old, half new."""
-        from .detectors import Ctx, convert_detector, workflow_entry
+        from .detectors import ISSUE, Ctx, alerts, convert_detector, link_alerts, workflow_entry, workflow_role
         before = core_bundle.read_stamp(bundle)
         if before is None:   # cli.check_bundle lets a bundle with neither export.json nor marker through
             raise SourceError(f"{bundle} has no {EXPORT_FILE}, so it is not a complete Sentry bundle; run "
@@ -394,12 +405,21 @@ class SentrySource(Source):
         else:
             detectors = _bundle_file(bundle, "detectors.json", required=True)
             workflows = _bundle_file(bundle, "workflows.json", required=True)
+            members = _bundle_file(bundle, "members.json", required=False)
+            teams = _bundle_file(bundle, "teams.json", required=False)
+            for name, scope, doc in (("members.json", "member:read", members), ("teams.json", "team:read", teams)):
+                if doc is None:
+                    result.messages.append(f"{name} not in the bundle (the token lacked {scope}): email actions "
+                                           "to users and teams are unresolved")
             ctx = Ctx(self.info, opts, projects)
+            al = alerts(detectors, workflows, members, teams)
             for det in sorted(detectors, key=lambda d: _id_key(d.get("id"))):
                 kind, asset = convert_detector(det, ctx)
+                link_alerts(asset, det, al)   # every detector entry, uptime included: no action is dropped
                 getattr(result, kind).append(asset)
             for wf in sorted(workflows, key=lambda w: _id_key(w.get("id"))):
-                result.check_rules.append(workflow_entry(wf))
+                if workflow_role(wf, al) == ISSUE:   # a routing workflow lives on as its detectors' channels
+                    result.check_rules.append(workflow_entry(wf, al))
         if core_bundle.read_stamp(bundle) != before:
             raise SourceError(f"bundle changed while converting; re-run (an export published into {bundle} "
                               "meanwhile)")

@@ -4,14 +4,23 @@
 |---|---|---|---|---|
 | Dashboards | 0 | | | |
 | Widgets | 0 | 0 | 0 | 0 |
-| Alerts | 16 | 0 | 7 | 9 |
+| Alerts | 15 | 0 | 7 | 8 |
 | Synthetic tests | 5 | 0 | 4 | 1 |
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
 ## Notification channels
 
-None found in alert workflows.
+| Sentry handle | Dash0 channel type | Terraform key |
+|---|---|---|
+| `jane@example.com` | email_v2 | `email_jane_example_com` |
+| `omar@example.com` | email_v2 | `email_omar_example_com` |
+| `Opsgenie Platform (integration 4)` | opsgenie | `opsgenie_4_platform` |
+| `PagerDuty Backend on-call (integration 2)` | pagerduty | `pagerduty_2_backend_on_call` |
+| `Slack #backend-alerts (integration 1)` | slack | `slack_1_backend_alerts` |
+| `Microsoft Teams web-oncall (integration 3)` | teams | `teams_3_web_oncall` |
+
+Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
 ## Alerts → check rules
 
@@ -28,6 +37,9 @@ Dash0: `sum (increase({otel_metric_name="dash0.spans", service_name="web", otel_
 - Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR
 - assumed service.name = project slug `web`
 - resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
+- workflow 41: notifies only at Sentry priority HIGH or higher; Dash0 notifies at every alert state
+- workflow 41: email to team #backend expanded to its 2 current members; later membership changes are not followed (1 without an email left out)
+- workflow 41: Sentry webhook (legacy plugin) actions do not export their URL; recreate it as a Dash0 webhook channel
 
 ### 🟡 Orders too quiet
 Sentry (metric_issue/static): `events_analytics_platform: count() | environment:prod over 1h`  
@@ -41,6 +53,7 @@ Dash0: `histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", service_nam
 - threshold 3000 ms → 3 s
 - disabled in Sentry
 - evaluation interval raised to 5m (Dash0 requires it for windows over 70m)
+- workflow 42 is disabled in Sentry; no channel from it
 
 ### 🔴 Error anomaly
 Sentry (metric_issue/dynamic): `events: count() | environment:prod over 15m`  
@@ -48,6 +61,7 @@ Dash0: `sum (increase({otel_metric_name="dash0.span.events", otel_span_event_nam
 - Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
 - assumed service.name = project slug `backend`
 - Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created
+- no Sentry alert connected, so no notification channel
 
 ### 🟡 Errors up vs last hour
 Sentry (metric_issue/percent): `events: count() over 10m`  
@@ -55,6 +69,9 @@ Dash0: `100 * (sum (increase({otel_metric_name="dash0.span.events", otel_span_ev
 - Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
 - assumed service.name = project slug `web`
 - percent change against 1h earlier: like Sentry, the rule compares current / earlier × 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0
+- workflow 43: Slack: channel name not exported (only id C0SPIKE); no channel created
+- workflow 43: Opsgenie Platform: priority `P1` not carried over (Dash0 sets it from the alert state)
+- workflow 43: notifies at most every 60 minutes; Dash0 channels repeat every 10 minutes
 
 ### 🟡 Web error logs
 Sentry (metric_issue/static): `events_analytics_platform: count() | severity:error environment:staging over 10m`  
@@ -62,32 +79,41 @@ Dash0: `sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range="E
 - Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR
 - assumed service.name = project slug `web`
 - Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition)
+- no Sentry alert connected, so no notification channel
 
 ### 🔴 Users hitting errors
 Sentry (metric_issue/static): `events: count_unique(user) over 1h`  
 - Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed
 - aggregate `count_unique(user)` not supported on Sentry errors
 - query not translatable; no rule created
+- workflow 404 not in export
 
 ### 🔴 Deleted project latency
 Sentry (metric_issue/static): `events_analytics_platform: p50(span.duration) over 15m`  
 - project 99 not in projects.json
+- no Sentry alert connected, so no notification channel
 
 ### 🔴 nightly-billing
 Sentry (cron): `crontab 0 2 * * *`  
 - Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry
+- no Sentry alert connected, so no notification channel
 
 ### 🔴 Error Monitor
 Sentry (error)  
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
+- workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes
+- workflow 40: limited to environment `prod`; the Dash0 channels are not
+- workflow 40 also requires trigger first_seen_event; not carried over
 
 ### 🔴 Issue Stream
 Sentry (issue_stream)  
 - Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent
+- no Sentry alert connected, so no notification channel
 
 ### 🔴 App size
 Sentry (preprod_size_analysis)  
 - Sentry detector type `preprod_size_analysis` has no Dash0 equivalent
+- no Sentry alert connected, so no notification channel
 
 ### 🟡 Web request rate
 Sentry (metric_issue/static): `events_analytics_platform: epm() | environment:staging over 1m`  
@@ -95,23 +121,23 @@ Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name="web", depl
 - assumed service.name = project slug `web`
 - Sentry LOW threshold 300 not carried over (Dash0 has two levels)
 - resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed
-
-### 🔴 Page backend on-call
-Sentry (workflow)  
-- alert workflows and their notifications are converted in a later release
+- no Sentry alert connected, so no notification channel
 
 ### 🔴 New issues in backend
 Sentry (workflow)  
-- alert workflows and their notifications are converted in a later release
+- Sentry issue alert (trigger first_seen_event) has no Dash0 equivalent; recreate it by hand or keep it in Sentry
+- connected to detector 22 of type `error`
+- workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes
+- workflow 40: limited to environment `prod`; the Dash0 channels are not
 
 ## Synthetic tests → synthetic checks
 
 | Test | Sentry type | Status | Dash0 schedule | Test run in Dash0 | Notes |
 |---|---|---|---|---|---|
-| Web health | uptime | 🟡 | every 1m from us-north-virginia |  | Sentry default 2xx success criterion made explicit (verify)<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 3 consecutive failures; Dash0 alerts on the first failed run<br>Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment) |
-| Orders API | uptime | 🟡 | every 5m from us-north-virginia |  | status code assertion that always passes dropped<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 2 consecutive successes; Dash0 resolves on the first successful run<br>auto-detected by Sentry |
+| Web health | uptime | 🟡 | every 1m from us-north-virginia |  | Sentry default 2xx success criterion made explicit (verify)<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 3 consecutive failures; Dash0 alerts on the first failed run<br>Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)<br>no Sentry alert connected, so no notification channel |
+| Orders API | uptime | 🟡 | every 5m from us-north-virginia |  | status code assertion that always passes dropped<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 2 consecutive successes; Dash0 resolves on the first successful run<br>auto-detected by Sentry<br>no Sentry alert connected, so no notification channel |
 | Admin API | uptime | 🟡 | every 10m from us-north-virginia |  | headers `Authorization`, `X-Api-Key` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry waited for 2 consecutive failures; Dash0 alerts on the first failed run<br>Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment) |
-| Legacy status page | uptime | 🔴 | every 2m from us-north-virginia |  | `or` assertion has no Dash0 equivalent (a check passes only if every assertion does); the check is created disabled<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only |
-| Staging health | uptime | 🟡 | every 30m from us-north-virginia |  | Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry environment `staging` not carried over (Dash0 synthetic checks have no environment)<br>disabled in Sentry |
+| Legacy status page | uptime | 🔴 | every 2m from us-north-virginia |  | `or` assertion has no Dash0 equivalent (a check passes only if every assertion does); the check is created disabled<br>Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>no Sentry alert connected, so no notification channel |
+| Staging health | uptime | 🟡 | every 30m from us-north-virginia |  | Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only<br>Sentry environment `staging` not carried over (Dash0 synthetic checks have no environment)<br>disabled in Sentry<br>no Sentry alert connected, so no notification channel |
 
 ## Dashboards

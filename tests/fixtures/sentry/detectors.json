@@ -198,9 +198,7 @@
     },
     "projectId": "1",
     "type": "metric_issue",
-    "workflowIds": [
-      "5"
-    ]
+    "workflowIds": []
   },
   {
     "conditionGroup": {
@@ -262,7 +260,9 @@
     },
     "projectId": "1",
     "type": "metric_issue",
-    "workflowIds": []
+    "workflowIds": [
+      "42"
+    ]
   },
   {
     "conditionGroup": {
@@ -384,7 +384,9 @@
     },
     "projectId": "2",
     "type": "metric_issue",
-    "workflowIds": []
+    "workflowIds": [
+      "43"
+    ]
   },
   {
     "conditionGroup": {
@@ -502,7 +504,9 @@
     },
     "projectId": "1",
     "type": "metric_issue",
-    "workflowIds": []
+    "workflowIds": [
+      "404"
+    ]
   },
   {
     "conditionGroup": {
@@ -878,7 +882,9 @@
     "owner": null,
     "projectId": "2",
     "type": "uptime_domain_failure",
-    "workflowIds": []
+    "workflowIds": [
+      "5"
+    ]
   },
   {
     "conditionGroup": {
