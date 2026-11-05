@@ -16,6 +16,17 @@ def wildcard_regex(value):
     return re.sub(r"([.+()\[\]{}|^$\\])", r"\\\1", value).replace("*", ".*").replace("?", ".")
 
 
+def matches_any_value(value):
+    """True for a wildcard that every value matches (`*`, `**`): a filter on it only asks that the label exists."""
+    return bool(value) and not value.strip("*")
+
+
+def exists_matcher(label, negate=False):
+    """`label!=""` (has the label) or, negated, `label=""`. A missing label reads as "" in PromQL, so
+    `=~".*"` would match series without the label and `!~".*"` would match nothing."""
+    return f'{label}{"=" if negate else "!="}""'
+
+
 def to_label(attr):
     """OTel attribute key -> Dash0 PromQL label name (`service.name` -> `service_name`)."""
     return re.sub(r"[^A-Za-z0-9_]", "_", attr)

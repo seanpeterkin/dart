@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_LATENCY_METRIC
-from ...core.promql import quote, wildcard_regex
+from ...core.promql import exists_matcher, matches_any_value, quote, wildcard_regex
 from .mapping import Mapping
 
 # ---------------------------------------------------------------------------
@@ -418,21 +418,26 @@ def translate_filter(f, ctx, metric_kind="otel"):
     m = re.match(r"^([\w.\-/@]+)\s+(NOT\s+)?IN\s*\((.*)\)$", f, re.I)
     if m:
         key = ctx.mapping.label(m.group(1), metric_kind)
-        vals = [_wild(v.strip().strip("'\"")) for v in m.group(3).split(",")]
+        raw = [v.strip().strip("'\"") for v in m.group(3).split(",")]
         n = neg ^ bool(m.group(2))
+        if any(matches_any_value(v) for v in raw):
+            return [exists_matcher(key, n)]
+        vals = [_wild(v) for v in raw]
         return [f'{key}{"!~" if n else "=~"}{_q("|".join(vals))}']
     m = re.match(r"^\(?\s*([\w.\-/@]+):(.+?)\)?$", f)
     if not m:
         # bare tag (DD allows `{production}`): label must exist
         ctx.approx(f"bare tag `{f}` mapped to an existence check")
         key = ctx.mapping.label(f, metric_kind)
-        return [f'{key}{"=" if neg else "!="}""']
+        return [exists_matcher(key, neg)]
     raw_key, val = m.group(1), m.group(2).strip()
     if val.startswith("$"):
         return [val.split(".")[0]]
     ors = [v.strip() for v in re.split(r"\s+OR\s+", val.strip("()"))]
     key, val_map = ctx.mapping.tag(raw_key, metric_kind)
     vals = [val_map(v) for v in ors]
+    if any(matches_any_value(v) for v in vals):  # `tag:*` (or `*` in an OR): the tag is present
+        return [exists_matcher(key, neg)]
     # DD lowercases tag values; DD-normalized resource names also lose their case
     ci = raw_key == "resource_name" or any(ctx.mapping.case_insensitive(key, v) for v in vals)
     if len(vals) == 1 and "*" not in vals[0] and "?" not in vals[0] and not ci:

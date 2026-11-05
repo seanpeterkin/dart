@@ -24,6 +24,9 @@ SCOPES = [
     "role:(web OR api)", "!role:(web OR api)", "role IN (web, api)", "role NOT IN (web, api)",
     "version:v1.2", "version IN (v1.2, v2+)", "env:prod AND (role:web OR role:api)",
     "env:prod AND NOT (role:web OR role:api)", "env:prod OR env:staging", "env:prod,!host:canary-*",
+    # `*` alone means "has the tag"; a missing label reads as "" in PromQL, so `=~".*"` would match all
+    "team:*", "!team:*", "NOT team:*", "team:**", "team IN (*)", "team IN (web, *)", "NOT team IN (*)",
+    "team NOT IN (*, web)", "team:(* OR web)", "NOT team:(* OR web)", "env:prod,team:*", "env:prod,!team:*",
 ]
 VALUES = ["web", "api", "prod", "staging", "prodx", "canary-1", "canary", "xcanary-1", "payments", "pay",
           "v1.2", "v1x2", "v2+", "v2", None]
@@ -35,7 +38,7 @@ def dd_term(term):
     if not m:
         raise AssertionError(f"oracle cannot read term {term!r}")
     if m.group("k1"):
-        return m.group("k1"), [v.strip() for v in m.group("inlist").split(",")], bool(m.group("notin"))
+        return m.group("k1"), [v.strip() for v in m.group("inlist").split(",")], bool(m.group("notin")) ^ bool(m.group("neg"))
     if m.group("k2"):
         return m.group("k2"), [v.strip() for v in re.split(r"\s+OR\s+", m.group("orlist"))], bool(m.group("neg"))
     return m.group("k3"), [m.group("v")], bool(m.group("neg"))
