@@ -691,6 +691,339 @@
       "actions": [],
       "conditions": [
         {
+          "comparison": "failure",
+          "conditionResult": 75,
+          "id": "251",
+          "type": "eq"
+        },
+        {
+          "comparison": "success",
+          "conditionResult": 0,
+          "id": "252",
+          "type": "eq"
+        }
+      ],
+      "id": "g25",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "downtimeThreshold": 1,
+      "environment": null,
+      "mode": 3,
+      "recoveryThreshold": 2
+    },
+    "dataSources": [
+      {
+        "id": "251",
+        "organizationId": "1",
+        "queryObj": {
+          "assertion": {
+            "root": {
+              "children": [
+                {
+                  "op": "status_code_check",
+                  "operator": {
+                    "cmp": "equals"
+                  },
+                  "value": 201
+                },
+                {
+                  "op": "json_path",
+                  "operand": {
+                    "jsonpath_op": "literal",
+                    "value": "ok"
+                  },
+                  "operator": {
+                    "cmp": "equals"
+                  },
+                  "value": "$.status"
+                },
+                {
+                  "children": [
+                    {
+                      "key_op": {
+                        "cmp": "equals"
+                      },
+                      "key_operand": {
+                        "header_op": "literal",
+                        "value": "content-type"
+                      },
+                      "op": "header_check",
+                      "value_op": {
+                        "cmp": "not_equal"
+                      },
+                      "value_operand": {
+                        "header_op": "literal",
+                        "value": "text/html"
+                      }
+                    },
+                    {
+                      "op": "status_code_check",
+                      "operator": {
+                        "cmp": "always"
+                      },
+                      "value": 200
+                    }
+                  ],
+                  "op": "and"
+                }
+              ],
+              "op": "and"
+            }
+          },
+          "body": "{\"sku\": \"probe-1\", \"qty\": 1}",
+          "headers": [
+            [
+              "X-Request-Source",
+              "dart-probe"
+            ],
+            [
+              "Content-Type",
+              "application/json; charset=utf-8"
+            ]
+          ],
+          "intervalSeconds": 300,
+          "method": "POST",
+          "timeoutMs": 3000,
+          "traceSampling": true,
+          "url": "https://api.example.com/orders/probe"
+        },
+        "sourceId": "252",
+        "type": "uptime_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "25",
+    "name": "Orders API",
+    "owner": null,
+    "projectId": "2",
+    "type": "uptime_domain_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": "failure",
+          "conditionResult": 75,
+          "id": "261",
+          "type": "eq"
+        },
+        {
+          "comparison": "success",
+          "conditionResult": 0,
+          "id": "262",
+          "type": "eq"
+        }
+      ],
+      "id": "g26",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "downtimeThreshold": 2,
+      "environment": "prod",
+      "mode": 1,
+      "recoveryThreshold": 1
+    },
+    "dataSources": [
+      {
+        "id": "261",
+        "organizationId": "1",
+        "queryObj": {
+          "assertion": {
+            "root": {
+              "children": [
+                {
+                  "op": "status_code_check",
+                  "operator": {
+                    "cmp": "less_than"
+                  },
+                  "value": 400
+                }
+              ],
+              "op": "and"
+            }
+          },
+          "body": null,
+          "headers": [
+            [
+              "Authorization",
+              "Bearer fixture-s3cr3t-do-not-leak"
+            ],
+            [
+              "Accept",
+              "application/json"
+            ],
+            [
+              "X-Api-Key",
+              "fixture-apikey-do-not-leak"
+            ]
+          ],
+          "intervalSeconds": 600,
+          "method": "GET",
+          "timeoutMs": 10000,
+          "traceSampling": false,
+          "url": "https://admin.example.com/api/ping"
+        },
+        "sourceId": "262",
+        "type": "uptime_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "26",
+    "name": "Admin API",
+    "owner": null,
+    "projectId": "2",
+    "type": "uptime_domain_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": "failure",
+          "conditionResult": 75,
+          "id": "271",
+          "type": "eq"
+        },
+        {
+          "comparison": "success",
+          "conditionResult": 0,
+          "id": "272",
+          "type": "eq"
+        }
+      ],
+      "id": "g27",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "downtimeThreshold": 1,
+      "environment": null,
+      "mode": 1,
+      "recoveryThreshold": 1
+    },
+    "dataSources": [
+      {
+        "id": "271",
+        "organizationId": "1",
+        "queryObj": {
+          "assertion": {
+            "root": {
+              "children": [
+                {
+                  "op": "status_code_check",
+                  "operator": {
+                    "cmp": "equals"
+                  },
+                  "value": 200
+                },
+                {
+                  "op": "status_code_check",
+                  "operator": {
+                    "cmp": "equals"
+                  },
+                  "value": 204
+                }
+              ],
+              "op": "or"
+            }
+          },
+          "body": null,
+          "headers": [],
+          "intervalSeconds": 120,
+          "method": "HEAD",
+          "timeoutMs": 2500,
+          "traceSampling": false,
+          "url": "https://status.example.com/"
+        },
+        "sourceId": "272",
+        "type": "uptime_subscription"
+      }
+    ],
+    "enabled": true,
+    "id": "27",
+    "name": "Legacy status page",
+    "owner": null,
+    "projectId": "2",
+    "type": "uptime_domain_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
+          "comparison": "failure",
+          "conditionResult": 75,
+          "id": "281",
+          "type": "eq"
+        },
+        {
+          "comparison": "success",
+          "conditionResult": 0,
+          "id": "282",
+          "type": "eq"
+        }
+      ],
+      "id": "g28",
+      "logicType": "any",
+      "organizationId": "1"
+    },
+    "config": {
+      "downtimeThreshold": 1,
+      "environment": "staging",
+      "mode": 1,
+      "recoveryThreshold": 1
+    },
+    "dataSources": [
+      {
+        "id": "281",
+        "organizationId": "1",
+        "queryObj": {
+          "assertion": {
+            "root": {
+              "children": [
+                {
+                  "op": "status_code_check",
+                  "operator": {
+                    "cmp": "not_equal"
+                  },
+                  "value": 503
+                }
+              ],
+              "op": "and"
+            }
+          },
+          "body": null,
+          "headers": [],
+          "intervalSeconds": 1800,
+          "method": "GET",
+          "timeoutMs": 7000,
+          "traceSampling": false,
+          "url": "https://staging.example.com/health"
+        },
+        "sourceId": "282",
+        "type": "uptime_subscription"
+      }
+    ],
+    "enabled": false,
+    "id": "28",
+    "name": "Staging health",
+    "owner": null,
+    "projectId": "2",
+    "type": "uptime_domain_failure",
+    "workflowIds": []
+  },
+  {
+    "conditionGroup": {
+      "actions": [],
+      "conditions": [
+        {
           "comparison": 900,
           "conditionResult": 75,
           "id": "1001",

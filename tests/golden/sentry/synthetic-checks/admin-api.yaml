@@ -1,0 +1,55 @@
+kind: Dash0SyntheticCheck
+metadata:
+  name: admin-api
+  annotations:
+    dash0.com/folder-path: /Migrated from Sentry
+spec:
+  enabled: false
+  display:
+    name: Admin API
+  labels:
+    migrated_from: sentry
+    source_id: '26'
+  notifications:
+    channels: []
+  plugin:
+    display:
+      name: Admin API
+    kind: http
+    spec:
+      request:
+        method: get
+        url: https://admin.example.com/api/ping
+        headers:
+        - name: Authorization
+          value: ''
+        - name: Accept
+          value: application/json
+        - name: X-Api-Key
+          value: ''
+        queryParameters: []
+        redirects: follow
+        tls:
+          allowInsecure: false
+        tracing:
+          addTracingHeaders: false
+      assertions:
+        criticalAssertions:
+        - kind: timing
+          spec:
+            type: total
+            operator: lte
+            value: 10000ms
+        - kind: status_code
+          spec:
+            operator: lt
+            value: '400'
+        degradedAssertions: []
+  retries:
+    kind: 'off'
+    spec: {}
+  schedule:
+    interval: 10m
+    locations:
+    - us-north-virginia
+    strategy: all_locations
