@@ -333,6 +333,20 @@ class BundleTest(unittest.TestCase):
         self.assertEqual([c["target"] for c in by_id["40"].channels], ["jane@example.com"])
         self.assertFalse(any("members.json" in m for m in r.messages), r.messages)
 
+    def test_uptime_check_carries_its_workflow_channels(self):
+        """Admin API (26) is routed by workflow 5. Its credential headers keep it approximated and disabled
+        until Terraform sets them; the channels attach regardless."""
+        with bundle_copy() as b:
+            r = run(b)
+        check_result(r)
+        check = next(a for a in r.synthetic_checks if a.report["id"] == "26")
+        self.assertEqual([c["id"] for c in check.channels], ["pagerduty-2-Backend on-call", "slack-1-backend-alerts"])
+        self.assertEqual(check.report["status"], "approximated")
+        self.assertEqual(check.terraform["secret_headers"], ["Authorization", "X-Api-Key"])
+        self.assertFalse(check.doc["spec"]["enabled"])
+        self.assertNotIn(detectors.NO_ALERT, check.report["notes"])
+        self.assertNotIn("5", [a.report["id"] for a in r.check_rules])   # still a routing workflow
+
     def test_members_and_teams_not_exported(self):
         with bundle_copy() as b:
             os.remove(os.path.join(b, "members.json"))

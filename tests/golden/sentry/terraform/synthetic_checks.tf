@@ -3,7 +3,7 @@ locals {
   synthetic_checks = {
     web_health         = { file = "web-health.yaml", channels = [], basic_auth = false, secret_headers = [], live = true }
     orders_api         = { file = "orders-api.yaml", channels = [], basic_auth = false, secret_headers = [], live = true }
-    admin_api          = { file = "admin-api.yaml", channels = [], basic_auth = false, secret_headers = ["Authorization", "X-Api-Key"], live = true }
+    admin_api          = { file = "admin-api.yaml", channels = ["pagerduty_2_backend_on_call", "slack_1_backend_alerts"], basic_auth = false, secret_headers = ["Authorization", "X-Api-Key"], live = true }
     legacy_status_page = { file = "legacy-status-page.yaml", channels = [], basic_auth = false, secret_headers = [], live = false }
     staging_health     = { file = "staging-health.yaml", channels = [], basic_auth = false, secret_headers = [], live = false }
   }

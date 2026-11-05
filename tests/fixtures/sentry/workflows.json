@@ -41,7 +41,8 @@
     },
     "detectorIds": [
       "9",
-      "11"
+      "11",
+      "26"
     ],
     "enabled": true,
     "environment": null,

@@ -882,7 +882,9 @@
     "owner": null,
     "projectId": "2",
     "type": "uptime_domain_failure",
-    "workflowIds": []
+    "workflowIds": [
+      "5"
+    ]
   },
   {
     "conditionGroup": {

@@ -452,8 +452,7 @@
         "headers `Authorization`, `X-Api-Key` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)",
         "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
         "Sentry waited for 2 consecutive failures; Dash0 alerts on the first failed run",
-        "Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)",
-        "no Sentry alert connected, so no notification channel"
+        "Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)"
       ],
       "secret_headers": [
         "Authorization",
@@ -466,8 +465,36 @@
         ],
         "assertions": 2
       },
-      "actions": [],
-      "channels": [],
+      "actions": [
+        {
+          "workflow": "5",
+          "type": "slack",
+          "target": "backend-alerts",
+          "status": "channel",
+          "note": null
+        },
+        {
+          "workflow": "5",
+          "type": "pagerduty",
+          "target": "Backend on-call",
+          "status": "channel",
+          "note": null
+        }
+      ],
+      "channels": [
+        {
+          "id": "pagerduty-2-Backend on-call",
+          "display": "PagerDuty Backend on-call (integration 2)",
+          "type": "pagerduty",
+          "target": "Backend on-call"
+        },
+        {
+          "id": "slack-1-backend-alerts",
+          "display": "Slack #backend-alerts (integration 1)",
+          "type": "slack",
+          "target": "backend-alerts"
+        }
+      ],
       "file": "admin-api.yaml"
     },
     {
