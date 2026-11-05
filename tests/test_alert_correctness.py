@@ -238,6 +238,26 @@ class TranslatorUnitTest(unittest.TestCase):
         self.assertEqual(dq.translate_filter("$env", ctx), ["$env"])
         self.assertEqual(dq.translate_filter("sku:SKU-1", ctx), ['sku=~"(?i)SKU-1"'])
 
+    def test_tag_exists_filter_is_a_non_empty_check(self):
+        """`tag:*` keeps only series that have the tag; `=~".*"` would also match series without it."""
+        ctx = dq.Ctx(mapping=M)
+        cases = {
+            "team:*": ['team!=""'], "!team:*": ['team=""'], "team:**": ['team!=""'],
+            "team IN (*)": ['team!=""'], "team IN (web, *)": ['team!=""'], "!team IN (*)": ['team=""'],
+            "team NOT IN (*, web)": ['team=""'], "team:(* OR web)": ['team!=""'],
+            "!team:(* OR web)": ['team=""'], "resource_name:*": ['resource_name!=""'],
+            # a wildcard with any literal still needs the regex, and plain values stay as they were
+            "team:pay*": ['team=~"(?i)pay.*"'], "!team:*pay*": ['team!~"(?i).*pay.*"'],
+            "team:?": ['team=~"."'], "team IN (web, api)": ['team=~"web|api"'],
+            "team:web": ['team=~"(?i)web"'], "host:canary-1": ['host_name="canary-1"'],
+        }
+        for term, want in cases.items():
+            with self.subTest(term=term):
+                self.assertEqual(dq.translate_filter(term, ctx), want)
+        self.assertEqual(ctx.status, "translated")
+        self.assertEqual(dq.translate_filter("resource_name:*", dq.Ctx(mapping=M), "apm"),
+                         ['dash0_operation_name!=""'])
+
     def test_threshold_assembly_in_monitors(self):
         for cmp in (">", "<", ">=", "<="):
             doc, entry = convert_monitor(monitor(f"avg(last_5m):avg:shop.queue.depth{{*}} {cmp} 5"))
