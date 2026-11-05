@@ -29,6 +29,7 @@ import re
 import shutil
 import sys
 import tempfile
+from collections import Counter
 
 from ...core import bundle as core_bundle
 from ...core.bundle import EXPORT_FILE, EXPORT_VERSION   # noqa: F401  (EXPORT_FILE is re-exported)
@@ -128,13 +129,17 @@ def _shape_problem(name, doc):
             if not isinstance(m.get("user_id"), str) or not isinstance(m.get("email"), (str, type(None))) \
                     or not (m.get("teams") is None or _strings(m.get("teams"))):
                 return f"member {m!r} needs a string `user_id`, a string or null `email` and a list or null `teams`"
-    if name == "workflows.json":   # links name workflows by id: two with one id would be ambiguous
-        from .actions import as_id
-        seen = [as_id(w.get("id")) for w in doc if as_id(w.get("id"))]
-        twice = sorted({i for i in seen if seen.count(i) > 1}, key=_id_key)
-        if twice:
-            return f"lists workflow {', '.join(twice)} more than once"
+    if name in ("detectors.json", "workflows.json"):
+        return _repeated_ids(doc, name[:-6])
     return None
+
+
+def _repeated_ids(doc, kind):
+    """Links name detectors and workflows by id, so two items with one id would be ambiguous."""
+    from .actions import as_id
+    seen = Counter(i for i in (as_id(item.get("id")) for item in doc) if i)
+    twice = sorted((i for i, n in seen.items() if n > 1), key=_id_key)
+    return f"lists {kind} {', '.join(twice)} more than once" if twice else None
 
 
 def _bundle_file(bundle, name, required):

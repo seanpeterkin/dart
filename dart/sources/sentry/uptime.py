@@ -10,7 +10,7 @@ manual and disabled, because a check missing one of Sentry's conditions would pa
 from ...core import assets
 from ...core import synthetics as core
 from ...core.model import Asset
-from .detectors import _name, _query_obj
+from .detectors import enabled_note, item_name, query_obj
 from .fields import APPROXIMATED, MANUAL, TRANSLATED
 from .query import worse
 
@@ -114,8 +114,8 @@ def _assertions(node, out, notes):
 def convert_uptime(det, ctx) -> Asset:
     """A Sentry uptime detector as a Dash0 synthetic check (`ctx`: detectors.Ctx). Never raises on detector
     content; an asset without a doc is reported only."""
-    name, notes = _name(det, "detector")
-    qo = _query_obj(det)
+    name, notes = item_name(det, "detector")
+    qo = query_obj(det)
     url = qo.get("url")
     shown_url, secret_url = core.redact_url(url) if isinstance(url, str) else (None, False)
     entry = {"name": name, "id": det.get("id"), "type": TYPE, "url": shown_url, "status": TRANSLATED,
@@ -216,10 +216,7 @@ def convert_uptime(det, ctx) -> Asset:
         notes.append(f"Sentry environment `{env}` not carried over (Dash0 synthetic checks have no environment)")
 
     enabled = det.get("enabled")
-    if enabled is False:
-        notes.append("disabled in Sentry")
-    elif enabled is not True:
-        status(APPROXIMATED, "enabled state missing from export; created disabled")
+    status(*enabled_note(enabled))
     live = enabled is True and entry["status"] != MANUAL
     doc = assets.synthetic_check(ctx.source, name, request, critical, interval=assets.duration(interval),
                                  locations=list(LOCATIONS), retries=core.no_retries(),

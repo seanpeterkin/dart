@@ -207,6 +207,20 @@ class MetricIssueTest(unittest.TestCase):
         self.assertEqual(rule(missing)["annotations"]["dash0-enabled"], "false")
         self.assertIn("enabled state missing from export; created disabled", notes(missing))
         self.assertEqual(missing.report["status"], "approximated")
+        _, odd = convert(det(enabled="yes"))
+        self.assertEqual(rule(odd)["annotations"]["dash0-enabled"], "false")
+        self.assertIn("enabled value 'yes' is not a boolean; created disabled", notes(odd))
+        self.assertNotIn("enabled state missing from export; created disabled", notes(odd))
+        self.assertEqual(odd.report["status"], "approximated")
+
+    def test_enabled_note_tells_missing_from_not_boolean(self):
+        """Like workflows' _disabled(): an absent `enabled` and one of the wrong type are different findings."""
+        self.assertEqual(detectors.enabled_note(True), ("translated", None))
+        self.assertEqual(detectors.enabled_note(False), ("translated", "disabled in Sentry"))
+        self.assertEqual(detectors.enabled_note(None),
+                         ("approximated", "enabled state missing from export; created disabled"))
+        self.assertEqual(detectors.enabled_note(1),
+                         ("approximated", "enabled value 1 is not a boolean; created disabled"))
 
     def test_dynamic_manual_keeps_base_query(self):
         d = det([{"type": "anomaly_detection", "conditionResult": 75,
