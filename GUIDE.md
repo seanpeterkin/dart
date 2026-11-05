@@ -380,9 +380,12 @@ Expect these differences between the two platforms:
 | Metric monitor, percent change | Check rule | Approximated, same as above |
 | Uptime monitor | Synthetic check | Always approximated: runs from one location (`us-north-virginia`), because Sentry does not export its regions |
 | Alert workflow actions | Notification channels | See below |
-| Dashboards, anomaly (dynamic) monitors, cron monitors, error and issue-stream monitors, issue alerts, other monitor types | Listed in the report, nothing created | Needs review |
+| Dashboard | Dash0 dashboard, one panel per widget | Per widget: translated for line, bar and big number charts and text; approximated for area (shown as lines), grouped charts (Sentry shows only the top N groups), tables, a "My Projects" filter (no service filter applied) and mixed units; needs review for any other widget, and for every query widget when a project, environment, release or global filter cannot be applied |
+| Anomaly (dynamic) monitors, cron monitors, error and issue-stream monitors, issue alerts, other monitor types | Listed in the report, nothing created | Needs review |
 
-Dashboards are exported but not converted yet. Anomaly monitors keep their base query in the report without a rule. Dash0 has no cron or issue concept.
+**Dashboards.** The dashboard's project, environment, release and global filters are added to every widget query. Widgets that cannot convert become a Markdown placeholder panel listing why and are never dropped: unsupported display or widget types, event lists other than logs, untranslatable queries, and prebuilt dashboards (Sentry does not export their widgets). The layout is scaled from Sentry's 6-column grid to Dash0's 24 columns.
+
+Anomaly monitors keep their base query in the report without a rule. Dash0 has no cron or issue concept.
 
 **Uptime checks.** The assertion tree becomes the check's assertions; with no assertion, an explicit 2xx check is written and noted. An `or`, a `not` or an assertion Dash0 cannot express makes the check Needs review and **disabled**. Credential headers work as for Datadog (see Synthetic check credentials): values are blank in the YAML, Terraform injects them from `synthetic_check_headers`, and the check is enabled once they are set. A credential in the URL or body means no check is written; recreate it by hand.
 
