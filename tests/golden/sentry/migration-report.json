@@ -1,6 +1,281 @@
 {
   "source": "sentry",
-  "dashboards": [],
+  "dashboards": [
+    {
+      "name": "Backend overview",
+      "id": "7",
+      "widgets": [
+        {
+          "widget": "Requests and p95",
+          "type": "spans/line",
+          "status": "approximated",
+          "notes": [
+            "Sentry span.op `http.server` inferred from OTel span kind and attributes",
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`",
+            "durations (seconds) and other values share one axis; no unit set"
+          ],
+          "queries": [
+            {
+              "source": "count() | span.op:http.server",
+              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+            },
+            {
+              "source": "p95(span.duration) | span.op:http.server",
+              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+            }
+          ],
+          "panel_id": "requests-and-p95"
+        },
+        {
+          "widget": "Latency by route",
+          "type": "spans/line",
+          "status": "approximated",
+          "notes": [
+            "Sentry transactions (segment spans) approximated as SERVER spans",
+            "`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics",
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`",
+            "Sentry charts only the top 3 groups (ranked over the whole range, the rest as Other); Dash0 shows every group"
+          ],
+          "queries": [
+            {
+              "source": "p95(span.duration) | is_transaction:true by http.route",
+              "promql": "histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+            }
+          ],
+          "panel_id": "latency-by-route"
+        },
+        {
+          "widget": "Errors by type",
+          "type": "error-events/bar",
+          "status": "approximated",
+          "notes": [
+            "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
+            "Sentry `error.type` mapped to the span event attribute exception.type",
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`",
+            "Sentry charts only the top 5 groups (ranked over the whole range, the rest as Other); Dash0 shows every group"
+          ],
+          "queries": [
+            {
+              "source": "count() by error.type",
+              "promql": "sum by (exception_type) (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+            }
+          ],
+          "panel_id": "errors-by-type"
+        },
+        {
+          "widget": "p95 latency",
+          "type": "spans/big_number",
+          "status": "approximated",
+          "notes": [
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`"
+          ],
+          "queries": [
+            {
+              "source": "p95(span.duration)",
+              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__range])))"
+            }
+          ],
+          "panel_id": "p95-latency"
+        },
+        {
+          "widget": "Throughput",
+          "type": "spans/area",
+          "status": "approximated",
+          "notes": [
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`",
+            "Sentry area chart shown as lines"
+          ],
+          "queries": [
+            {
+              "source": "epm()",
+              "promql": "60 * sum (rate({otel_metric_name=\"dash0.spans\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+            }
+          ],
+          "panel_id": "throughput"
+        },
+        {
+          "widget": "Runbook",
+          "type": "text",
+          "status": "translated",
+          "notes": [],
+          "queries": [],
+          "panel_id": "runbook"
+        },
+        {
+          "widget": "Slow transactions",
+          "type": "transaction-like/line",
+          "status": "approximated",
+          "notes": [
+            "Sentry transactions (segment spans) approximated as SERVER spans",
+            "assumed service.name = project slug `backend`; assumed service.name = project slug `web`"
+          ],
+          "queries": [
+            {
+              "source": "avg(transaction.duration)",
+              "promql": "histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+            }
+          ],
+          "panel_id": "slow-transactions"
+        }
+      ],
+      "notes": [],
+      "file": "backend-overview.yaml"
+    },
+    {
+      "name": "Logs and leftovers",
+      "id": "12",
+      "widgets": [
+        {
+          "widget": "Error logs",
+          "type": "logs/table",
+          "status": "approximated",
+          "notes": [
+            "Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR",
+            "full-text search \"timeout\" kept as a body `contains` filter",
+            "Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)",
+            "Sentry columns trace not carried over; Dash0 shows time, level, service and body"
+          ],
+          "queries": [
+            {
+              "source": "logs: (severity:error timeout) (release:[\"backend@1.4.0\"])",
+              "promql": "LogTable filters: [{'key': 'otel.log.severity.range', 'operator': 'is', 'value': 'ERROR'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}, {'key': 'service.version', 'operator': 'is', 'value': 'backend@1.4.0'}]"
+            }
+          ],
+          "panel_id": "error-logs"
+        },
+        {
+          "widget": "Routes by volume",
+          "type": "spans/table",
+          "status": "approximated",
+          "notes": [
+            "Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)",
+            "`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics",
+            "Sentry table shown as one row per series with its value over the range (Sentry's sort and row limit not carried over)"
+          ],
+          "queries": [
+            {
+              "source": "count() | release:[\"backend@1.4.0\"] by http.route",
+              "promql": "sum by (http_route) (increase({otel_metric_name=\"dash0.spans\", service_version=\"backend@1.4.0\"}[$__range]))"
+            },
+            {
+              "source": "avg(span.duration) | release:[\"backend@1.4.0\"] by http.route",
+              "promql": "histogram_avg(sum by (http_route) (rate({otel_metric_name=\"dash0.spans.red\", service_version=\"backend@1.4.0\"}[$__range])))"
+            }
+          ],
+          "panel_id": "routes-by-volume"
+        },
+        {
+          "widget": "Top routes",
+          "type": "spans/top_n",
+          "status": "approximated",
+          "notes": [
+            "Sentry `release` mapped to service.version (release `pkg@1.2.3` vs version; backfill unverified)",
+            "`http.route` mapped to `http.route`, a label Dash0 documents on spans metrics",
+            "top-N per step, not over the range"
+          ],
+          "queries": [
+            {
+              "source": "count() | release:[\"backend@1.4.0\"] by http.route",
+              "promql": "topk(3, sum by (http_route) (increase({otel_metric_name=\"dash0.spans\", service_version=\"backend@1.4.0\"}[$__interval])))"
+            }
+          ],
+          "panel_id": "top-routes"
+        },
+        {
+          "widget": "Unresolved issues",
+          "type": "issue/table",
+          "status": "manual",
+          "notes": [
+            "Sentry widget type `issue` has no Dash0 equivalent"
+          ],
+          "queries": [],
+          "panel_id": "unresolved-issues"
+        },
+        {
+          "widget": "Browsers",
+          "type": "spans/wheel",
+          "status": "manual",
+          "notes": [
+            "Sentry display type `wheel` has no Dash0 panel"
+          ],
+          "queries": [],
+          "panel_id": "browsers"
+        },
+        {
+          "widget": "Unique users",
+          "type": "spans/big_number",
+          "status": "manual",
+          "notes": [
+            "aggregate `count_unique(user)` not supported"
+          ],
+          "queries": [],
+          "panel_id": "unique-users"
+        },
+        {
+          "widget": "Release crash-free",
+          "type": "metrics/line",
+          "status": "manual",
+          "notes": [
+            "Sentry widget type `metrics` has no Dash0 equivalent"
+          ],
+          "queries": [],
+          "panel_id": "release-crash-free"
+        }
+      ],
+      "notes": [],
+      "file": "logs-and-leftovers.yaml"
+    },
+    {
+      "name": "My services",
+      "id": "20",
+      "widgets": [
+        {
+          "widget": "Log volume",
+          "type": "logs/bar",
+          "status": "approximated",
+          "notes": [
+            "Sentry \"My Projects\" filter depends on the viewer; no service filter applied",
+            "Sentry log severity `error,warning` (free text) mapped to Dash0 severity range ERROR,WARN"
+          ],
+          "queries": [
+            {
+              "source": "count() | severity:[error,warning]",
+              "promql": "sum (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|WARN\", deployment_environment_name=~\"prod|staging\"}[$__interval]))"
+            }
+          ],
+          "panel_id": "log-volume"
+        },
+        {
+          "widget": "Failure rate",
+          "type": "spans/big_number",
+          "status": "approximated",
+          "notes": [
+            "Sentry \"My Projects\" filter depends on the viewer; no service filter applied",
+            "Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR"
+          ],
+          "queries": [
+            {
+              "source": "failure_rate()",
+              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"prod|staging\", otel_span_status_code=\"ERROR\"}[$__range])) / sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"prod|staging\"}[$__range]))"
+            }
+          ],
+          "panel_id": "failure-rate"
+        },
+        {
+          "widget": "Legacy",
+          "type": "spans/None",
+          "status": "manual",
+          "notes": [
+            "displayType missing from export"
+          ],
+          "queries": [],
+          "panel_id": "legacy"
+        }
+      ],
+      "notes": [],
+      "file": "my-services.yaml"
+    }
+  ],
   "alerts": [
     {
       "name": "API p95 latency",

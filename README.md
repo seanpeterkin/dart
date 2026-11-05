@@ -4,7 +4,7 @@
 
 DART migrates Datadog dashboards, monitors and HTTP synthetic tests to Dash0 dashboards, check rules and synthetic checks, and writes a Terraform module (`dash0hq/dash0` provider) that manages them. Built for teams whose telemetry is OpenTelemetry.
 
-Sentry is in preview: `dart migrate sentry` converts Sentry metric monitors (static and percent-change detectors) to check rules, uptime monitors to synthetic checks, and alert workflows to notification channels. Dashboards, anomaly detectors, cron monitors, issue alerts and the actions Dash0 cannot route are listed in the report for manual follow-up. `GUIDE.md` has a Sentry section.
+Sentry is in preview: `dart migrate sentry` converts Sentry metric monitors (static and percent-change detectors) to check rules, uptime monitors to synthetic checks, and alert workflows to notification channels, and dashboards to Dash0 dashboards. Anomaly detectors, cron monitors, issue alerts and the actions Dash0 cannot route are listed in the report for manual follow-up. `GUIDE.md` has a Sentry section.
 
 **Read `GUIDE.md` (or `GUIDE.pdf`) first.** It covers prerequisites, credentials, every command, the mapping file, what translates, and troubleshooting. For a less technical audience, `Dart-Visual-Guide-Datadog.html` explains a Datadog migration in diagrams (open it in a browser).
 

@@ -1,0 +1,147 @@
+{
+  "environment": [
+    "prod",
+    "staging"
+  ],
+  "expired": false,
+  "filters": {
+    "globalFilter": [
+      {
+        "dataset": "logs",
+        "tag": {
+          "key": "severity",
+          "name": "severity"
+        },
+        "value": "severity:[error,warning]"
+      }
+    ]
+  },
+  "id": "20",
+  "permissions": null,
+  "prebuiltId": null,
+  "projects": [],
+  "queryPriority": "normal",
+  "title": "My services",
+  "widgets": [
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "20",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "bar",
+      "id": "301",
+      "interval": "5m",
+      "layout": {
+        "h": 2,
+        "minH": 2,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "count()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "logs",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "301"
+        }
+      ],
+      "thresholds": null,
+      "title": "Log volume",
+      "widgetType": "logs"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "20",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": "big_number",
+      "id": "302",
+      "interval": "5m",
+      "layout": null,
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "failure_rate()"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "failure_rate()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "302"
+        }
+      ],
+      "thresholds": null,
+      "title": "Failure rate",
+      "widgetType": "spans"
+    },
+    {
+      "axisRange": null,
+      "changedReason": null,
+      "dashboardId": "20",
+      "datasetSource": "user",
+      "description": null,
+      "displayType": null,
+      "id": "303",
+      "interval": "5m",
+      "layout": null,
+      "legendType": null,
+      "limit": null,
+      "queries": [
+        {
+          "aggregates": [
+            "count()"
+          ],
+          "columns": [],
+          "conditions": "",
+          "fieldAliases": [],
+          "fields": [
+            "count()"
+          ],
+          "id": "1",
+          "isHidden": false,
+          "linkedDashboards": [],
+          "name": "",
+          "onDemand": [],
+          "orderby": "",
+          "selectedAggregate": null,
+          "transformations": {},
+          "widgetId": "303"
+        }
+      ],
+      "thresholds": null,
+      "title": "Legacy",
+      "widgetType": "spans"
+    }
+  ]
+}
