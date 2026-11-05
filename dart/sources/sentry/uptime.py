@@ -2,7 +2,8 @@
 
 Reads the detector's `dataSources[0].queryObj` (the uptime subscription: url, method, headers, body,
 intervalSeconds, timeoutMs, traceSampling, assertion) and `config` (downtime/recovery thresholds, mode,
-environment). Credentials are recognised by core.synthetics and never written. A missing or unreadable
+environment). Credentials are recognised by core.synthetics and never written; credential headers are left
+blank and injected by Terraform from `var.synthetic_check_headers`, as for Datadog. A missing or unreadable
 request field makes the check manual with no document; an assertion Dash0 cannot express makes it
 manual and disabled, because a check missing one of Sentry's conditions would pass where Sentry fails.
 """
@@ -154,9 +155,9 @@ def convert_uptime(det, ctx) -> Asset:
     pairs = qo.get("headers") or []
     headers, secret_headers = core.redact_headers(pairs)
     if secret_headers:
-        status(MANUAL, f"header{'s' if len(secret_headers) > 1 else ''} "
-                       f"{', '.join(f'`{h}`' for h in secret_headers)} hold credentials and were not written; "
-                       "set them on the Dash0 check by hand, then enable it")
+        # blank in the YAML; Terraform injects them from var.synthetic_check_headers and enables the check
+        entry["secret_headers"] = secret_headers
+        status(APPROXIMATED, core.secret_headers_note(secret_headers))
     trace = qo.get("traceSampling")
     if trace is None:
         notes.append("traceSampling missing from export; tracing headers not added")
@@ -221,10 +222,10 @@ def convert_uptime(det, ctx) -> Asset:
         status(APPROXIMATED, "enabled state missing from export; created disabled")
     live = enabled is True and entry["status"] != MANUAL
     doc = assets.synthetic_check(ctx.source, name, request, critical, interval=assets.duration(interval),
-                                 locations=list(LOCATIONS), retries=core.no_retries(), enabled=live,
-                                 source_id=det.get("id", ""))
+                                 locations=list(LOCATIONS), retries=core.no_retries(),
+                                 enabled=live and not secret_headers, source_id=det.get("id", ""))
     asset.doc = doc
-    asset.terraform = {"basic_auth": False, "live": live}
+    asset.terraform = {"basic_auth": False, "live": live, "secret_headers": secret_headers}
     entry["dash0"] = {"interval": doc["spec"]["schedule"]["interval"],
                       "locations": doc["spec"]["schedule"]["locations"], "assertions": len(critical)}
     return asset

@@ -150,10 +150,7 @@ class SyntheticsConverter:
             # Never write header credentials into YAML that gets committed. Terraform injects them from
             # var.synthetic_check_headers; until then the check is created disabled.
             entry["secret_headers"] = secret_headers
-            notes.append(f"header{'s' if len(secret_headers) > 1 else ''} "
-                         f"{', '.join(f'`{h}`' for h in secret_headers)} not exported; the check stays disabled "
-                         "until the values are set in the Terraform variable `synthetic_check_headers` "
-                         "(or in the YAML before `dash0 apply`)")
+            notes.append(core.secret_headers_note(secret_headers))
             flags.add("approximated")
 
         request = {

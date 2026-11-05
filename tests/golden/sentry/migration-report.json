@@ -270,12 +270,16 @@
       "id": "26",
       "type": "uptime",
       "url": "https://admin.example.com/api/ping",
-      "status": "manual",
+      "status": "approximated",
       "notes": [
-        "headers `Authorization`, `X-Api-Key` hold credentials and were not written; set them on the Dash0 check by hand, then enable it",
+        "headers `Authorization`, `X-Api-Key` not exported; the check stays disabled until the values are set in the Terraform variable `synthetic_check_headers` (or in the YAML before `dash0 apply`)",
         "Sentry picks check regions itself and they are not in the export; runs from `us-north-virginia` only",
         "Sentry waited for 2 consecutive failures; Dash0 alerts on the first failed run",
         "Sentry environment `prod` not carried over (Dash0 synthetic checks have no environment)"
+      ],
+      "secret_headers": [
+        "Authorization",
+        "X-Api-Key"
       ],
       "dash0": {
         "interval": "10m",

@@ -36,6 +36,13 @@ def credential_note(where):
     return f"{where} contains a credential; recreate the check by hand and keep the secret out of version control"
 
 
+def secret_headers_note(names):
+    """The report note for credential headers left blank in the YAML and injected by Terraform."""
+    return (f"header{'s' if len(names) > 1 else ''} {', '.join(f'`{h}`' for h in names)} not exported; "
+            "the check stays disabled until the values are set in the Terraform variable "
+            "`synthetic_check_headers` (or in the YAML before `dash0 apply`)")
+
+
 def redact_url(url, keep=None):
     """The URL with credential query values and userinfo replaced, for the report; and whether any were found.
     A query value matching `keep` (a source's variable placeholder) is not a credential."""

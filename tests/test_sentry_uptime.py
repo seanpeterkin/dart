@@ -94,7 +94,8 @@ class UptimeRequestTest(unittest.TestCase):
         self.assertIn("3 consecutive failures", notes(a))
         self.assertIn("regions", notes(a))
         self.assertTrue(a.doc["spec"]["enabled"])
-        self.assertEqual(a.terraform, {"basic_auth": False, "live": True})
+        self.assertEqual(a.terraform, {"basic_auth": False, "live": True, "secret_headers": []})
+        self.assertNotIn("secret_headers", a.report)
         self.assertEqual(a.report["dash0"], {"interval": "1m", "locations": [core.FALLBACK_LOCATION],
                                              "assertions": 3})
 
@@ -190,17 +191,32 @@ class UptimeAssertionTest(unittest.TestCase):
 
 
 class UptimeSecretTest(unittest.TestCase):
-    def test_secret_header_blanked_manual_and_disabled(self):
-        a = convert(det({"headers": [["Authorization", SECRET], ["X-Api-Key", API_KEY], ["Accept", "*/*"]]}))
+    def test_secret_header_blanked_and_injected_by_terraform(self):
+        """As for Datadog: blank in the YAML, disabled there, and live so Terraform enables it once
+        var.synthetic_check_headers holds every header."""
+        a = convert(det({"headers": [["Authorization", SECRET], ["X-Api-Key", API_KEY], ["Accept", "*/*"]],
+                         "assertion": tree("and", status_code("equals", 200))}, {"downtimeThreshold": 1}))
         self.assertEqual(request(a)["headers"], [{"name": "Authorization", "value": ""},
                                                  {"name": "X-Api-Key", "value": ""},
                                                  {"name": "Accept", "value": "*/*"}])
-        self.assertEqual(a.report["status"], "manual")
+        self.assertEqual(a.report["status"], "approximated")
         self.assertFalse(a.doc["spec"]["enabled"])
-        self.assertFalse(a.terraform["live"])
+        self.assertEqual(a.terraform, {"basic_auth": False, "live": True,
+                                       "secret_headers": ["Authorization", "X-Api-Key"]})
+        self.assertEqual(a.report["secret_headers"], ["Authorization", "X-Api-Key"])
+        self.assertIn(core.secret_headers_note(["Authorization", "X-Api-Key"]), a.report["notes"])
         dumped = yaml.safe_dump(a.doc) + json.dumps(a.report) + json.dumps(a.terraform)
         for s in (SECRET, "s3cr3t", API_KEY):
             self.assertNotIn(s, dumped)
+
+    def test_secret_header_on_check_disabled_or_manual_stays_off(self):
+        headers = {"headers": [["Authorization", SECRET]]}
+        off = convert(det(headers, enabled=False))
+        self.assertEqual((off.doc["spec"]["enabled"], off.terraform["live"]), (False, False))
+        self.assertEqual(off.terraform["secret_headers"], ["Authorization"])
+        manual = convert(det({**headers, "assertion": tree("or")}))
+        self.assertEqual(manual.report["status"], "manual")
+        self.assertEqual((manual.doc["spec"]["enabled"], manual.terraform["live"]), (False, False))
 
     def test_credential_in_url_or_body_writes_nothing(self):
         for over, where in (({"url": "https://api.example.com/x?api_key=hunter2"}, "the URL"),
@@ -237,7 +253,7 @@ class UptimeBehaviourTest(unittest.TestCase):
     def test_enabled(self):
         off = convert(det(config={"downtimeThreshold": 1}, enabled=False))
         self.assertFalse(off.doc["spec"]["enabled"])
-        self.assertEqual(off.terraform, {"basic_auth": False, "live": False})
+        self.assertEqual(off.terraform, {"basic_auth": False, "live": False, "secret_headers": []})
         self.assertIn("disabled in Sentry", notes(off))
         self.assertEqual(off.report["status"], "approximated")   # the 2xx default and regions, not the flag
         missing = convert(det(enabled=DROP))
@@ -290,7 +306,7 @@ class UptimeConvertTest(unittest.TestCase):
         self.assertEqual(sorted(e["id"] for e in self.report["synthetics"]), want)
         by_id = {e["id"]: e for e in self.report["synthetics"]}
         self.assertEqual({i: by_id[i]["status"] for i in want},
-                         {"20": "approximated", "25": "approximated", "26": "manual", "27": "manual",
+                         {"20": "approximated", "25": "approximated", "26": "approximated", "27": "manual",
                           "28": "approximated"})
 
     def test_yaml_and_terraform_enabled_state(self):
@@ -301,8 +317,12 @@ class UptimeConvertTest(unittest.TestCase):
                 enabled[doc["spec"]["labels"]["source_id"]] = doc["spec"]["enabled"]
         self.assertEqual(enabled, {"20": True, "25": True, "26": False, "27": False, "28": False})
         tf = self.files[os.path.join("terraform", "synthetic_checks.tf")].decode()
-        self.assertEqual(tf.count("live = true"), 2)
-        self.assertEqual(tf.count("live = false"), 3)
+        self.assertEqual(tf.count("live = true"), 3)
+        self.assertEqual(tf.count("live = false"), 2)
+        self.assertEqual(tf.count('secret_headers = ["Authorization", "X-Api-Key"], live = true'), 1)
+        tfvars = self.files[os.path.join("terraform", "terraform.tfvars.example")].decode()
+        self.assertIn('"Authorization" = "..."', tfvars)
+        self.assertIn('"X-Api-Key" = "..."', tfvars)
 
 
 class CoreSyntheticsTest(unittest.TestCase):
