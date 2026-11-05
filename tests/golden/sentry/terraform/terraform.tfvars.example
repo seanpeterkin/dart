@@ -1,3 +1,7 @@
 # Copy to terraform.tfvars and fill in. Never commit real secrets.
 notification_secrets = {
+  # opsgenie_4_platform = "..."   # opsgenie for Opsgenie Platform (integration 4)
+  # pagerduty_2_backend_on_call = "..."   # pagerduty for PagerDuty Backend on-call (integration 2)
+  # slack_1_backend_alerts = "..."   # slack for Slack #backend-alerts (integration 1)
+  # teams_3_web_oncall = "..."   # teams for Microsoft Teams web-oncall (integration 3)
 }

@@ -459,18 +459,19 @@ def fixture(name):
 class ConvertBundleTest(unittest.TestCase):
     maxDiff = None
 
-    def test_every_detector_and_workflow_reported(self):
+    def test_every_detector_and_issue_workflow_reported(self):
+        """Every detector has an entry; of the workflows only the issue alert (40) has one. The routing
+        workflows (5, 41, 42, 43) live on as their detectors' channels and notes (test_sentry_actions)."""
         with bundle_copy() as b:
             r = run(b)
         got = sorted(ids(r.check_rules) + ids(r.synthetic_checks))
-        want = sorted([d["id"] for d in fixture("detectors.json")] + [w["id"] for w in fixture("workflows.json")])
+        want = sorted([d["id"] for d in fixture("detectors.json")] + ["40"])
         self.assertEqual(got, want)
         self.assertEqual(ids(r.synthetic_checks), ["20"])
         wf = [a for a in r.check_rules if a.report["type"] == "workflow"]
-        self.assertEqual(ids(wf), ["5", "40"])
-        for a in wf:
-            self.assertEqual(a.report["status"], "manual")
-            self.assertIn("converted in a later release", notes(a))
+        self.assertEqual(ids(wf), ["40"])
+        self.assertEqual(wf[0].report["status"], "manual")
+        self.assertIn("first_seen_event", notes(wf[0]))
 
     def test_numeric_id_order_and_shuffle_invariance(self):
         with bundle_copy() as b:
@@ -479,7 +480,7 @@ class ConvertBundleTest(unittest.TestCase):
             edit_json(os.path.join(b, "workflows.json"), lambda d: list(reversed(d)))
             second = run(b)
         self.assertEqual(ids(first.check_rules),
-                         ["9", "10", "11", "12", "13", "14", "15", "16", "17", "21", "22", "23", "24", "100", "5", "40"])
+                         ["9", "10", "11", "12", "13", "14", "15", "16", "17", "21", "22", "23", "24", "100", "40"])
         for kind in ("check_rules", "synthetic_checks"):
             self.assertEqual([(a.doc, a.report) for a in getattr(first, kind)],
                              [(a.doc, a.report) for a in getattr(second, kind)])

@@ -14,6 +14,20 @@
             "integrationId": "1",
             "status": "active",
             "type": "slack"
+          },
+          {
+            "config": {
+              "targetDisplay": "Backend on-call",
+              "targetIdentifier": "PSVC1",
+              "targetType": "specific"
+            },
+            "data": {
+              "priority": "default"
+            },
+            "id": "a6",
+            "integrationId": "2",
+            "status": "active",
+            "type": "pagerduty"
           }
         ],
         "conditions": [],
@@ -89,6 +103,180 @@
         }
       ],
       "id": "t40",
+      "logicType": "any-short",
+      "organizationId": "1"
+    }
+  },
+  {
+    "actionFilters": [
+      {
+        "actions": [
+          {
+            "config": {
+              "targetDisplay": null,
+              "targetIdentifier": "7",
+              "targetType": "team"
+            },
+            "data": {},
+            "id": "a41",
+            "integrationId": null,
+            "status": "active",
+            "type": "email"
+          },
+          {
+            "config": {
+              "targetDisplay": "web-oncall",
+              "targetIdentifier": "19:abc@thread.tacv2",
+              "targetType": "specific"
+            },
+            "data": {},
+            "id": "a42",
+            "integrationId": "3",
+            "status": "active",
+            "type": "msteams"
+          },
+          {
+            "config": {
+              "targetDisplay": null,
+              "targetIdentifier": "webhooks",
+              "targetType": "specific"
+            },
+            "data": {},
+            "id": "a43",
+            "integrationId": null,
+            "status": "active",
+            "type": "webhook"
+          }
+        ],
+        "conditions": [
+          {
+            "comparison": 75,
+            "conditionResult": true,
+            "id": "c41",
+            "type": "issue_priority_greater_or_equal"
+          }
+        ],
+        "id": "f41",
+        "logicType": "all",
+        "organizationId": "1"
+      }
+    ],
+    "config": {
+      "frequency": 10
+    },
+    "detectorIds": [
+      "10"
+    ],
+    "enabled": true,
+    "environment": null,
+    "id": "41",
+    "name": "Web failures",
+    "organizationId": "1",
+    "owner": null,
+    "triggers": {
+      "actions": [],
+      "conditions": [],
+      "id": "t41",
+      "logicType": "any-short",
+      "organizationId": "1"
+    }
+  },
+  {
+    "actionFilters": [
+      {
+        "actions": [
+          {
+            "config": {
+              "targetDisplay": "batch",
+              "targetIdentifier": "C0BATCH",
+              "targetType": "specific"
+            },
+            "data": {},
+            "id": "a44",
+            "integrationId": "1",
+            "status": "active",
+            "type": "slack"
+          }
+        ],
+        "conditions": [],
+        "id": "f42",
+        "logicType": "all",
+        "organizationId": "1"
+      }
+    ],
+    "config": {
+      "frequency": 10
+    },
+    "detectorIds": [
+      "12"
+    ],
+    "enabled": false,
+    "environment": null,
+    "id": "42",
+    "name": "Batch jobs (paused)",
+    "organizationId": "1",
+    "owner": null,
+    "triggers": {
+      "actions": [],
+      "conditions": [],
+      "id": "t42",
+      "logicType": "any-short",
+      "organizationId": "1"
+    }
+  },
+  {
+    "actionFilters": [
+      {
+        "actions": [
+          {
+            "config": {
+              "targetDisplay": "",
+              "targetIdentifier": "C0SPIKE",
+              "targetType": "specific"
+            },
+            "data": {},
+            "id": "a45",
+            "integrationId": "1",
+            "status": "active",
+            "type": "slack"
+          },
+          {
+            "config": {
+              "targetDisplay": "Platform",
+              "targetIdentifier": "OGTEAM",
+              "targetType": "specific"
+            },
+            "data": {
+              "priority": "P1"
+            },
+            "id": "a46",
+            "integrationId": "4",
+            "status": "active",
+            "type": "opsgenie"
+          }
+        ],
+        "conditions": [],
+        "id": "f43",
+        "logicType": "all",
+        "organizationId": "1"
+      }
+    ],
+    "config": {
+      "frequency": 60
+    },
+    "detectorIds": [
+      "14"
+    ],
+    "enabled": true,
+    "environment": null,
+    "id": "43",
+    "name": "Error spike",
+    "organizationId": "1",
+    "owner": null,
+    "triggers": {
+      "actions": [],
+      "conditions": [],
+      "id": "t43",
       "logicType": "any-short",
       "organizationId": "1"
     }

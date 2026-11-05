@@ -14,6 +14,7 @@ from ...core import assets
 from ...core.eventquery import build
 from ...core.model import Asset, SourceInfo
 from ...core.promql import with_threshold
+from .actions import ROUTES_FAITHFULLY, as_id, resolve_action
 from .fields import APPROXIMATED, MANUAL, TRANSLATED, environment_filter
 from .options import SentryOptions, project_filter, resolve_project
 from .query import QUERY_MISSING, translate, worse
@@ -177,12 +178,238 @@ def convert_detector(det, ctx: Ctx) -> Tuple[str, Asset]:
     return CHECK_RULES, Asset(name=name, source_id=sid, report=entry)
 
 
-def workflow_entry(wf) -> Asset:
-    """C1: a workflow (alert) is reported for review; its actions become channels in a later phase."""
+# ------------------------------------------------------------------ workflows (alerts) and their actions
+ROUTING, ISSUE = "routing", "issue"
+_ROUTABLE = (METRIC, UPTIME, CRON)
+NO_ALERT = "no Sentry alert connected, so no notification channel"
+_DASH0_FREQUENCY = 10   # minutes; core.terraform creates every channel with frequency 10m
+_SENTRY_DEFAULT_FREQUENCY = 30   # Workflow.DEFAULT_FREQUENCY: what Sentry uses when config.frequency is not set
+_WORKFLOW_SHAPE = (
+    (("id",), (str, int)), (("config",), _OBJECT), (("config", "frequency"), _INTEGER),
+    (("environment",), _STRING), (("detectorIds",), _LIST), (("triggers",), _OBJECT),
+    (("triggers", "conditions"), _LIST), (("actionFilters",), _LIST),
+)
+
+
+@dataclass(frozen=True)
+class Alerts:
+    """The workflows, the people their actions name, and the detector <-> workflow links read both ways
+    (a link may be listed on either side)."""
+    workflows: dict              # workflow id -> workflow
+    detectors: dict              # detector id -> detector
+    members: Optional[list]      # members.json; None = not exported
+    teams: Optional[list]        # teams.json; None = not exported
+    det_workflows: dict          # detector id -> workflow ids, sorted
+    wf_detectors: dict           # workflow id -> detector ids, sorted
+
+
+def _ids(v):
+    """A list of string or integer ids as strings; None when absent or malformed (said by the shape notes)."""
+    ids = [as_id(i) for i in v] if isinstance(v, list) else None
+    return ids if ids is not None and all(ids) else None
+
+
+def alerts(detectors, workflows, members, teams) -> Alerts:
+    from . import _id_key   # the package's id order ("9" before "10")
+    dets = {as_id(d.get("id")): d for d in detectors if as_id(d.get("id"))}
+    wfs = {as_id(w.get("id")): w for w in workflows if as_id(w.get("id"))}
+    det_wf = {d: set(_ids(det.get("workflowIds")) or []) for d, det in dets.items()}
+    wf_det = {w: set(_ids(wf.get("detectorIds")) or []) for w, wf in wfs.items()}
+    for w, ds in list(wf_det.items()):
+        for d in ds:
+            det_wf.setdefault(d, set()).add(w)
+    for d, ws in list(det_wf.items()):
+        for w in ws:
+            wf_det.setdefault(w, set()).add(d)
+    return Alerts(wfs, dets, members, teams, {k: sorted(v, key=_id_key) for k, v in det_wf.items()},
+                  {k: sorted(v, key=_id_key) for k, v in wf_det.items()})
+
+
+def _workflow_shape_error(wf):
+    """The first workflow field the linking reads that has a type it cannot use, or a note on a field whose
+    absence has no safe reading; None when the workflow can be read."""
+    for path, kinds in _WORKFLOW_SHAPE:
+        note = _wrong(_dotted(path), _at(wf, path), kinds)
+        if note:
+            return note
+    if as_id(wf.get("id")) is None:
+        return "id missing from export"
+    if "triggers" not in wf:   # null is a workflow without trigger conditions; a missing key is unknown
+        return "triggers missing from export"
+    if _ids(wf.get("detectorIds")) is None:
+        return "detectorIds missing from export" if wf.get("detectorIds") is None else \
+            f"`detectorIds` must list ids, got {wf['detectorIds']!r}"
+    conds = _at(wf, ("triggers", "conditions")) or []
+    filters = wf.get("actionFilters") or []
+    groups = [("triggers.conditions", conds)] + [
+        (f"actionFilters[{i}].{k}", f.get(k) if isinstance(f, dict) else None)
+        for i, f in enumerate(filters) for k in ("conditions", "actions")]
+    for i, f in enumerate(filters):
+        if not isinstance(f, dict):
+            return f"`actionFilters[{i}]` is {type(f).__name__}, expected an object"
+    for where, items in groups:
+        if items is not None and not isinstance(items, list):
+            return f"`{where}` is {type(items).__name__}, expected a list"
+        if where.endswith("conditions") and not all(isinstance(c, dict) and isinstance(c.get("type"), str)
+                                                    for c in items or []):
+            return f"`{where}` must list objects with a string `type`"
+    return None
+
+
+def _trigger_types(wf):
+    """The workflow's trigger condition types (shape checked by _workflow_shape_error; null = none)."""
+    return [c["type"] for c in _at(wf, ("triggers", "conditions")) or []]
+
+
+def workflow_role(wf, al: Alerts) -> str:
+    """The only decider of a workflow's role (F8). ROUTING: it reads cleanly, it links at least one detector,
+    every linked detector is in the export and is a metric, uptime or cron monitor, and it has no trigger
+    conditions; it gets no entry of its own and its actions become channels on those detectors. Anything
+    else is ISSUE: a manual entry of its own, with its channels still resolved."""
+    if _workflow_shape_error(wf):
+        return ISSUE
+    linked = al.wf_detectors.get(as_id(wf["id"])) or []
+    if not linked or any(d not in al.detectors or al.detectors[d].get("type") not in _ROUTABLE for d in linked):
+        return ISSUE
+    return ISSUE if _trigger_types(wf) else ROUTING
+
+
+@dataclass
+class _Routed:
+    channels: list
+    actions: list   # report entries {workflow, type, target, status, note}
+    notes: list
+    status: str
+
+
+def _route(wf, al: Alerts) -> _Routed:
+    """Every action of a readable workflow resolved, plus the notes on what Dash0 cannot keep of its
+    filters, frequency and environment. Disabled or not, it is the caller that decides about channels."""
+    wid = as_id(wf["id"])
+    out = _Routed([], [], [], TRANSLATED)
+
+    def caveat(note):
+        out.notes.append(f"workflow {wid}: {note}")
+        out.status = worse(out.status, APPROXIMATED)
+
+    for f in wf.get("actionFilters") or []:
+        for cond in f.get("conditions") or []:
+            t, cmp_ = cond["type"], cond.get("comparison")
+            if t == "issue_priority_greater_or_equal":
+                caveat(f"notifies only at Sentry priority {_PRIORITY.get(cmp_, repr(cmp_))} or higher; Dash0 "
+                       "notifies at every alert state")
+            else:
+                caveat(f"action filter `{t}` ({cmp_!r}) not carried over; Dash0 notifies at every alert state")
+        for action in f.get("actions") or []:
+            o = resolve_action(action, al.members, al.teams)
+            out.channels.extend(o.channels)
+            out.actions.append({"workflow": wid, "type": action.get("type") if isinstance(action, dict) else None,
+                                "target": o.target, "status": o.status, "note": o.note})
+            if o.note:
+                out.notes.append(f"workflow {wid}: {o.note}")
+            if o.status not in ROUTES_FAITHFULLY:
+                out.status = worse(out.status, APPROXIMATED)
+    if not out.actions:
+        out.notes.append(f"workflow {wid}: no actions")
+    freq = _at(wf, ("config", "frequency"))
+    if freq is None:
+        caveat(f"frequency not set (Sentry default {_SENTRY_DEFAULT_FREQUENCY} minutes); Dash0 channels repeat "
+               f"every {_DASH0_FREQUENCY} minutes")
+    elif freq != _DASH0_FREQUENCY:
+        caveat(f"notifies at most every {freq} minutes; Dash0 channels repeat every {_DASH0_FREQUENCY} minutes")
+    if wf.get("environment"):
+        caveat(f"limited to environment `{wf['environment']}`; the Dash0 channels are not")
+    return out
+
+
+def _channels(channels):
+    """De-duplicated by id and sorted by id, so the same channel from two workflows is one channel."""
+    return [c for _, c in sorted({c["id"]: c for c in channels}.items())]
+
+
+def link_alerts(asset: Asset, det, al: Alerts) -> None:
+    """Give a detector's entry the channels of the enabled workflows linked to it, and a note for every
+    action, filter or link Dash0 cannot keep. A link to a workflow missing from the export is said so,
+    which is a different note from a detector no workflow names."""
+    entry = asset.report
+    did = as_id(det.get("id"))
+    notes, status, channels, actions = [], TRANSLATED, [], []
+    raw = det.get("workflowIds")
+    if raw is None:
+        notes.append("workflowIds missing from export; linked only through the workflows that list this detector")
+        status = APPROXIMATED
+    elif _ids(raw) is None:
+        notes.append(f"`workflowIds` must list ids, got {raw!r}; linked only through the workflows that list "
+                     "this detector")
+        status = APPROXIMATED
+    wids = (al.det_workflows.get(did) if did else _ids(raw)) or []   # a detector without an id: its own list
+    if not wids:
+        notes.append(NO_ALERT)
+    for wid in wids:
+        wf = al.workflows.get(wid)
+        problem = _workflow_shape_error(wf) if wf is not None else None
+        if wf is None or problem:
+            notes.append(f"workflow {wid} not in export" if wf is None else
+                         f"workflow {wid} cannot be read ({problem}); no channel from it")
+            status = APPROXIMATED
+            continue
+        if wf.get("enabled") is not True:
+            notes.append(f"workflow {wid} {_disabled(wf)}; no channel from it")
+            status = status if wf.get("enabled") is False else APPROXIMATED
+            continue
+        r = _route(wf, al)
+        channels += r.channels
+        actions += r.actions
+        notes += r.notes
+        status = worse(status, r.status)
+        if _trigger_types(wf):
+            notes.append(f"workflow {wid} also requires trigger {', '.join(_trigger_types(wf))}; not carried over")
+            status = APPROXIMATED
+    asset.channels = _channels(channels)
+    entry["actions"] = actions
+    entry["notes"].extend(dict.fromkeys(notes))
+    entry["status"] = worse(entry["status"], status)
+
+
+def workflow_entry(wf, al: Alerts) -> Asset:
+    """An ISSUE workflow (see workflow_role): a manual entry saying why, with its actions resolved."""
     name, notes = _name(wf, "workflow")
-    entry = _entry(wf, name, "workflow", "", MANUAL,
-                   notes + ["alert workflows and their notifications are converted in a later release"])
-    return Asset(name=name, source_id=str(wf.get("id", "")), report=entry)
+    entry = _entry(wf, name, "workflow", "", MANUAL, notes)
+    asset = Asset(name=name, source_id=str(wf.get("id", "")), report=entry)
+    problem = _workflow_shape_error(wf)
+    if problem:
+        entry["notes"].append(f"{problem}; its actions are not resolved")
+        entry["actions"] = []
+        return asset
+    wid = as_id(wf["id"])
+    triggers = _trigger_types(wf)
+    if triggers:
+        entry["notes"].append(f"Sentry issue alert (trigger {', '.join(triggers)}) has no Dash0 equivalent; "
+                              "recreate it by hand or keep it in Sentry")
+    linked = al.wf_detectors.get(wid) or []
+    if not linked:
+        entry["notes"].append("no monitor (detector) connected")
+    for d in linked:
+        if d not in al.detectors:
+            entry["notes"].append(f"detector {d} not in export")
+        elif al.detectors[d].get("type") not in _ROUTABLE:
+            entry["notes"].append(f"connected to detector {d} of type `{al.detectors[d].get('type')}`")
+    r = _route(wf, al)
+    entry["notes"].extend(dict.fromkeys(r.notes))
+    entry["actions"] = r.actions
+    if wf.get("enabled") is True:
+        asset.channels = _channels(r.channels)
+    else:
+        entry["notes"].append(f"alert {_disabled(wf)}; no channel created")
+    return asset
+
+
+def _disabled(wf):
+    """Why a workflow contributes no channel: disabled in Sentry, or its enabled state is unknown."""
+    enabled = wf.get("enabled")
+    if enabled is False:
+        return "is disabled in Sentry"
+    return "enabled state missing from export" if enabled is None else f"enabled state {enabled!r} not a boolean"
 
 
 # ------------------------------------------------------------------ metric_issue

@@ -1,6 +1,12 @@
 locals {
   # Found in Sentry alert workflows.
   notification_channels = {
+    email_jane_example_com      = { type = "email_v2", name = "jane@example.com", target = "jane@example.com" }
+    email_omar_example_com      = { type = "email_v2", name = "omar@example.com", target = "omar@example.com" }
+    opsgenie_4_platform         = { type = "opsgenie", name = "Opsgenie Platform (integration 4)", target = "Platform" }
+    pagerduty_2_backend_on_call = { type = "pagerduty", name = "PagerDuty Backend on-call (integration 2)", target = "Backend on-call" }
+    slack_1_backend_alerts      = { type = "slack", name = "Slack #backend-alerts (integration 1)", target = "backend-alerts" }
+    teams_3_web_oncall          = { type = "teams", name = "Microsoft Teams web-oncall (integration 3)", target = "web-oncall" }
   }
 }
 

@@ -1,0 +1,31 @@
+[
+  {
+    "email": "wrong@example.com",
+    "teams": [
+      "web"
+    ],
+    "user_id": "1"
+  },
+  {
+    "email": "omar@example.com",
+    "teams": [
+      "backend"
+    ],
+    "user_id": "300"
+  },
+  {
+    "email": null,
+    "teams": [
+      "backend"
+    ],
+    "user_id": "301"
+  },
+  {
+    "email": "jane@example.com",
+    "teams": [
+      "backend",
+      "web"
+    ],
+    "user_id": "232692"
+  }
+]

@@ -240,6 +240,9 @@ class SentryGoldenTest(GoldenBase):
             rules = b"".join(v for k, v in got.items() if k.startswith("check-rules/") and v).decode()
             for needle in ("vector(0)", "5m0s", "dash0-enabled: 'false'", "dash0-threshold-critical: '1.6'"):
                 self.assertIn(needle, rules)
+            channels = got["terraform/notification_channels.tf"].decode()   # CI validates each type's config
+            for kind in ("slack", "pagerduty", "opsgenie", "teams", "email_v2"):
+                self.assertIn(f'type = "{kind}"', channels)
         self.assertGolden(GOLDEN_SENTRY, got)
 
 

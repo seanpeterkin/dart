@@ -14,7 +14,36 @@
         "threshold 250 ms \u2192 0.25 s"
       ],
       "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"backend\", deployment_environment_name=\"prod\"}[15m]))) > $__threshold",
-      "channels": [],
+      "actions": [
+        {
+          "workflow": "5",
+          "type": "slack",
+          "target": "backend-alerts",
+          "status": "channel",
+          "note": null
+        },
+        {
+          "workflow": "5",
+          "type": "pagerduty",
+          "target": "Backend on-call",
+          "status": "channel",
+          "note": null
+        }
+      ],
+      "channels": [
+        {
+          "id": "pagerduty-2-Backend on-call",
+          "display": "PagerDuty Backend on-call (integration 2)",
+          "type": "pagerduty",
+          "target": "Backend on-call"
+        },
+        {
+          "id": "slack-1-backend-alerts",
+          "display": "Slack #backend-alerts (integration 1)",
+          "type": "slack",
+          "target": "backend-alerts"
+        }
+      ],
       "file": "api-p95-latency.yaml"
     },
     {
@@ -26,10 +55,55 @@
       "notes": [
         "Sentry failure = span status other than ok/cancelled/unknown; Dash0 error ratio = span status ERROR",
         "assumed service.name = project slug `web`",
-        "resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed"
+        "resolve threshold 0.02 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed",
+        "workflow 41: notifies only at Sentry priority HIGH or higher; Dash0 notifies at every alert state",
+        "workflow 41: email to team #backend expanded to its 2 current members; later membership changes are not followed (1 without an email left out)",
+        "workflow 41: Sentry webhook (legacy plugin) actions do not export their URL; recreate it as a Dash0 webhook channel"
       ],
       "promql": "sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"web\", otel_span_status_code=\"ERROR\"}[5m])) / sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"web\"}[5m])) > $__threshold",
-      "channels": [],
+      "actions": [
+        {
+          "workflow": "41",
+          "type": "email",
+          "target": "#backend",
+          "status": "approximated",
+          "note": "email to team #backend expanded to its 2 current members; later membership changes are not followed (1 without an email left out)"
+        },
+        {
+          "workflow": "41",
+          "type": "msteams",
+          "target": "web-oncall",
+          "status": "channel",
+          "note": null
+        },
+        {
+          "workflow": "41",
+          "type": "webhook",
+          "target": "webhooks",
+          "status": "manual",
+          "note": "Sentry webhook (legacy plugin) actions do not export their URL; recreate it as a Dash0 webhook channel"
+        }
+      ],
+      "channels": [
+        {
+          "id": "email-jane@example.com",
+          "display": "jane@example.com",
+          "type": "email_v2",
+          "target": "jane@example.com"
+        },
+        {
+          "id": "email-omar@example.com",
+          "display": "omar@example.com",
+          "type": "email_v2",
+          "target": "omar@example.com"
+        },
+        {
+          "id": "teams-3-web-oncall",
+          "display": "Microsoft Teams web-oncall (integration 3)",
+          "type": "teams",
+          "target": "web-oncall"
+        }
+      ],
       "file": "web-failure-rate.yaml"
     },
     {
@@ -42,7 +116,36 @@
         "assumed service.name = project slug `backend`"
       ],
       "promql": "((sum (increase({otel_metric_name=\"dash0.spans\", service_name=\"backend\", deployment_environment_name=\"prod\"}[1h]))) or vector(0)) < $__threshold",
-      "channels": [],
+      "actions": [
+        {
+          "workflow": "5",
+          "type": "slack",
+          "target": "backend-alerts",
+          "status": "channel",
+          "note": null
+        },
+        {
+          "workflow": "5",
+          "type": "pagerduty",
+          "target": "Backend on-call",
+          "status": "channel",
+          "note": null
+        }
+      ],
+      "channels": [
+        {
+          "id": "pagerduty-2-Backend on-call",
+          "display": "PagerDuty Backend on-call (integration 2)",
+          "type": "pagerduty",
+          "target": "Backend on-call"
+        },
+        {
+          "id": "slack-1-backend-alerts",
+          "display": "Slack #backend-alerts (integration 1)",
+          "type": "slack",
+          "target": "backend-alerts"
+        }
+      ],
       "file": "orders-too-quiet.yaml"
     },
     {
@@ -55,9 +158,11 @@
         "assumed service.name = project slug `backend`",
         "threshold 3000 ms \u2192 3 s",
         "disabled in Sentry",
-        "evaluation interval raised to 5m (Dash0 requires it for windows over 70m)"
+        "evaluation interval raised to 5m (Dash0 requires it for windows over 70m)",
+        "workflow 42 is disabled in Sentry; no channel from it"
       ],
       "promql": "histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"backend\", deployment_environment_name=\"prod\"}[4h]))) > $__threshold",
+      "actions": [],
       "channels": [],
       "file": "slow-batch-jobs.yaml"
     },
@@ -70,9 +175,11 @@
       "notes": [
         "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
         "assumed service.name = project slug `backend`",
-        "Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created"
+        "Sentry anomaly detection (sensitivity low, alerts above the expected range, seasonality auto) has no Dash0 equivalent; base query kept, no rule created",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": "sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"backend\", deployment_environment_name=\"prod\"}[15m]))",
+      "actions": [],
       "channels": []
     },
     {
@@ -84,10 +191,36 @@
       "notes": [
         "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
         "assumed service.name = project slug `web`",
-        "percent change against 1h earlier: like Sentry, the rule compares current / earlier \u00d7 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0"
+        "percent change against 1h earlier: like Sentry, the rule compares current / earlier \u00d7 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0",
+        "workflow 43: Slack: channel name not exported (only id C0SPIKE); no channel created",
+        "workflow 43: Opsgenie Platform: priority `P1` not carried over (Dash0 sets it from the alert state)",
+        "workflow 43: notifies at most every 60 minutes; Dash0 channels repeat every 10 minutes"
       ],
       "promql": "100 * (sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m]))) / ((sum (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=\"web\"}[10m] offset 1h))) > 0) > $__threshold",
-      "channels": [],
+      "actions": [
+        {
+          "workflow": "43",
+          "type": "slack",
+          "target": "C0SPIKE",
+          "status": "unresolved",
+          "note": "Slack: channel name not exported (only id C0SPIKE); no channel created"
+        },
+        {
+          "workflow": "43",
+          "type": "opsgenie",
+          "target": "Platform",
+          "status": "approximated",
+          "note": "Opsgenie Platform: priority `P1` not carried over (Dash0 sets it from the alert state)"
+        }
+      ],
+      "channels": [
+        {
+          "id": "opsgenie-4-Platform",
+          "display": "Opsgenie Platform (integration 4)",
+          "type": "opsgenie",
+          "target": "Platform"
+        }
+      ],
       "file": "errors-up-vs-last-hour.yaml"
     },
     {
@@ -99,9 +232,11 @@
       "notes": [
         "Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR",
         "assumed service.name = project slug `web`",
-        "Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition)"
+        "Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition)",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": "sum (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", service_name=\"web\", deployment_environment_name=\"staging\"}[10m])) > $__threshold",
+      "actions": [],
       "channels": [],
       "file": "web-error-logs.yaml"
     },
@@ -114,9 +249,11 @@
       "notes": [
         "Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed",
         "aggregate `count_unique(user)` not supported on Sentry errors",
-        "query not translatable; no rule created"
+        "query not translatable; no rule created",
+        "workflow 404 not in export"
       ],
       "promql": null,
+      "actions": [],
       "channels": []
     },
     {
@@ -126,9 +263,11 @@
       "query": "events_analytics_platform: p50(span.duration) over 15m",
       "status": "manual",
       "notes": [
-        "project 99 not in projects.json"
+        "project 99 not in projects.json",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": null,
+      "actions": [],
       "channels": []
     },
     {
@@ -138,9 +277,11 @@
       "query": "crontab 0 2 * * *",
       "status": "manual",
       "notes": [
-        "Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry"
+        "Dash0 has no heartbeat/cron check; recreate as a log/span absence alert or keep in Sentry",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": null,
+      "actions": [],
       "channels": []
     },
     {
@@ -150,10 +291,29 @@
       "query": "",
       "status": "manual",
       "notes": [
-        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent"
+        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent",
+        "workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes",
+        "workflow 40: limited to environment `prod`; the Dash0 channels are not",
+        "workflow 40 also requires trigger first_seen_event; not carried over"
       ],
       "promql": null,
-      "channels": []
+      "actions": [
+        {
+          "workflow": "40",
+          "type": "email",
+          "target": "jane@example.com",
+          "status": "channel",
+          "note": null
+        }
+      ],
+      "channels": [
+        {
+          "id": "email-jane@example.com",
+          "display": "jane@example.com",
+          "type": "email_v2",
+          "target": "jane@example.com"
+        }
+      ]
     },
     {
       "name": "Issue Stream",
@@ -162,9 +322,11 @@
       "query": "",
       "status": "manual",
       "notes": [
-        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent"
+        "Sentry issue semantics (grouping, first-seen, regression) have no Dash0 equivalent",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": null,
+      "actions": [],
       "channels": []
     },
     {
@@ -174,9 +336,11 @@
       "query": "",
       "status": "manual",
       "notes": [
-        "Sentry detector type `preprod_size_analysis` has no Dash0 equivalent"
+        "Sentry detector type `preprod_size_analysis` has no Dash0 equivalent",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": null,
+      "actions": [],
       "channels": []
     },
     {
@@ -188,23 +352,13 @@
       "notes": [
         "assumed service.name = project slug `web`",
         "Sentry LOW threshold 300 not carried over (Dash0 has two levels)",
-        "resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed"
+        "resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed",
+        "no Sentry alert connected, so no notification channel"
       ],
       "promql": "60 * sum (rate({otel_metric_name=\"dash0.spans\", service_name=\"web\", deployment_environment_name=\"staging\"}[1m])) > $__threshold",
+      "actions": [],
       "channels": [],
       "file": "web-request-rate.yaml"
-    },
-    {
-      "name": "Page backend on-call",
-      "id": "5",
-      "type": "workflow",
-      "query": "",
-      "status": "manual",
-      "notes": [
-        "alert workflows and their notifications are converted in a later release"
-      ],
-      "promql": null,
-      "channels": []
     },
     {
       "name": "New issues in backend",
@@ -213,10 +367,29 @@
       "query": "",
       "status": "manual",
       "notes": [
-        "alert workflows and their notifications are converted in a later release"
+        "Sentry issue alert (trigger first_seen_event) has no Dash0 equivalent; recreate it by hand or keep it in Sentry",
+        "connected to detector 22 of type `error`",
+        "workflow 40: notifies at most every 30 minutes; Dash0 channels repeat every 10 minutes",
+        "workflow 40: limited to environment `prod`; the Dash0 channels are not"
       ],
       "promql": null,
-      "channels": []
+      "actions": [
+        {
+          "workflow": "40",
+          "type": "email",
+          "target": "jane@example.com",
+          "status": "channel",
+          "note": null
+        }
+      ],
+      "channels": [
+        {
+          "id": "email-jane@example.com",
+          "display": "jane@example.com",
+          "type": "email_v2",
+          "target": "jane@example.com"
+        }
+      ]
     }
   ],
   "synthetics": [
@@ -227,11 +400,50 @@
       "url": "https://web.example.com/health",
       "status": "manual",
       "notes": [
-        "uptime conversion not available yet"
+        "uptime conversion not available yet",
+        "no Sentry alert connected, so no notification channel"
       ],
+      "actions": [],
       "channels": []
     }
   ],
-  "channels": {},
+  "channels": {
+    "pagerduty_2_backend_on_call": {
+      "id": "pagerduty-2-Backend on-call",
+      "display": "PagerDuty Backend on-call (integration 2)",
+      "type": "pagerduty",
+      "target": "Backend on-call"
+    },
+    "slack_1_backend_alerts": {
+      "id": "slack-1-backend-alerts",
+      "display": "Slack #backend-alerts (integration 1)",
+      "type": "slack",
+      "target": "backend-alerts"
+    },
+    "email_jane_example_com": {
+      "id": "email-jane@example.com",
+      "display": "jane@example.com",
+      "type": "email_v2",
+      "target": "jane@example.com"
+    },
+    "email_omar_example_com": {
+      "id": "email-omar@example.com",
+      "display": "omar@example.com",
+      "type": "email_v2",
+      "target": "omar@example.com"
+    },
+    "teams_3_web_oncall": {
+      "id": "teams-3-web-oncall",
+      "display": "Microsoft Teams web-oncall (integration 3)",
+      "type": "teams",
+      "target": "web-oncall"
+    },
+    "opsgenie_4_platform": {
+      "id": "opsgenie-4-Platform",
+      "display": "Opsgenie Platform (integration 4)",
+      "type": "opsgenie",
+      "target": "Platform"
+    }
+  },
   "validation": {}
 }
