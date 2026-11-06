@@ -1,6 +1,7 @@
 """Datadog source: dashboards, monitors and HTTP synthetic tests.
 
-Credentials: DD_SITE, DD_API_KEY, DD_APP_KEY (read-only scopes are enough).
+Credentials: DD_SITE, and DD_ACCESS_TOKEN (a personal or service access token) or DD_API_KEY + DD_APP_KEY
+(read-only scopes are enough).
 
 Bundle: dashboards/<id>.json, monitors.json, metric-types.json, synthetics/<public_id>.json,
 .dart-datadog-bundle (ownership marker), .gitignore (the bundle holds secrets) and export.json:
@@ -158,6 +159,9 @@ class DatadogSource(Source):
         sp.add_argument("--no-monitors", action="store_true", help="skip monitors")
         sp.add_argument("--no-synthetics", action="store_true", help="skip synthetic tests")
 
+    def add_compare_args(self, sp):
+        sp.add_argument("--mapping", help="the mapping file used for convert, so value mappings line up the groups")
+
     def add_convert_args(self, sp):
         sp.add_argument("--mapping", help="YAML overriding tag / host-metric / APM mappings")
 
@@ -282,8 +286,9 @@ class DatadogSource(Source):
     # ----------------------------------------------------------------- compare
     def compare(self, args, out):
         from .compare import compare, compare_synthetics
+        from .mapping import Mapping
         report = os.path.join(out, JSON_NAME)
-        compare(report)
+        compare(report, Mapping(getattr(args, "mapping", None)))
         compare_synthetics(report)
 
 

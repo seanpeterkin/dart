@@ -4,10 +4,10 @@ import re
 from ...core import assets
 from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
-from ...core.promql import quote, to_label
+from ...core.promql import quote, to_label, wildcard_regex
 from . import ddquery as dq
 from . import spans
-from .logs import logs_selector, logtable_filters
+from .logs import Untranslatable as LogsUntranslatable, logs_selectors, logtable_filters
 
 DD_COLS = 12   # Datadog grid width
 UNSUPPORTED_WIDGETS = {
@@ -27,6 +27,17 @@ UNSUPPORTED_WIDGETS = {
     "list_stream": "List streams are replaced by the Dash0 Spans / Logs explorers",
     "topology_map": "Use the Dash0 service map",
 }
+
+
+SCALAR_WIDGETS = ("query_value", "toplist", "query_table", "sunburst")
+
+
+def _top_limit(q, wtype):
+    """A top list's group limit (Datadog shows only the top N groups)."""
+    if wtype != "toplist":
+        return None
+    limits = [g.get("limit") for g in q.get("group_by") or [] if isinstance(g.get("limit"), int)]
+    return limits[0] if limits else None
 
 
 class DashboardConverter:
@@ -69,13 +80,15 @@ class DashboardConverter:
         tag = tv.get("prefix") or tv["name"]
         attr = self.mapping.attr(tag)
         label, val_map = self.mapping.tag(tag)
-        default = tv.get("default") or (tv.get("defaults") or ["*"])[0]
+        defaults = [tv["default"]] if tv.get("default") else list(tv.get("defaults") or [])
+        defaults = [val_map(v) for v in defaults if v and v != "*"]
         spec = {"name": tv["name"], "attributeKey": attr, "display": {"name": tv["name"]}}
         # what --validate puts in place of `$name` (None: no default, so the query is checked unfiltered)
         self.variable_matchers[tv["name"]] = None
-        if default and default != "*":
-            spec.update({"operator": "is", "values": [val_map(default)]})
-            self.variable_matchers[tv["name"]] = f"{label}={quote(val_map(default))}"
+        if defaults:
+            spec.update({"operator": "is" if len(defaults) == 1 else "is_one_of", "values": defaults})
+            self.variable_matchers[tv["name"]] = (f"{label}={quote(defaults[0])}" if len(defaults) == 1 else
+                                                  f"{label}=~{quote('|'.join(wildcard_regex(v) for v in defaults))}")
         else:
             spec.update({"operator": "is_set", "values": []})
         return {"kind": "Dash0FilterVariable", "spec": spec}
@@ -88,6 +101,7 @@ class DashboardConverter:
         pid = assets.panel_id(title, self.panels)
         entry = {"widget": title, "type": t, "group": group, "status": "translated", "notes": [], "queries": []}
         self.report.append(entry)
+        self._event_range = False
         try:
             panel = self._build(t, d, entry)
         except dq.TranslationError as e:
@@ -122,6 +136,8 @@ class DashboardConverter:
             if not queries and entry["status"] == "manual":
                 return assets.markdown_panel(title or t, "**Not migrated automatically.**\n\n" + "\n".join(f"- {n}" for n in entry["notes"]))
             plugin = self._plugin(t, d, entry)
+            if t == "query_value" and self._event_range:
+                plugin["spec"]["calculation"] = "last-number"   # the query already covers the whole range
             if t == "query_value" and plugin["spec"]["calculation"] == "sum" and any(
                     "/" in q["source"].split("where")[0] for q in entry["queries"]):
                 # a ratio of sums is not the sum of per-interval ratios
@@ -188,7 +204,7 @@ class DashboardConverter:
                     elif ds == "logs":
                         log_qs[q["name"]] = q
                     elif ds == "spans":
-                        raw = self._span_query(q, entry)
+                        raw = self._span_query(q, entry, wtype)
                         if raw is None:
                             unsupported.add(q["name"])
                         else:
@@ -204,13 +220,25 @@ class DashboardConverter:
                     if any(re.search(rf"\b{re.escape(n)}\b", formula) for n in unsupported):
                         continue  # already reported above; translating it would only add a misleading parse error
                     if formula in log_qs:
-                        out.append(self._log_count(log_qs[formula], entry))
+                        out.append(self._log_count(log_qs[formula], entry, wtype))
                         continue
                     out.append(self._one(dq.parse(formula), refs, entry, _expand(formula, r["queries"]), wtype,
                                          alias=f.get("alias")))
-            elif r.get("log_query") or r.get("apm_query") or r.get("rum_query"):
+            elif r.get("apm_query") or r.get("log_query"):
+                # the legacy event-platform request format: one query, same search and compute
+                legacy = r.get("apm_query") or r.get("log_query")
+                compute = legacy.get("compute") or {}
+                q = {"name": "q", "search": legacy.get("search") or {}, "group_by": legacy.get("group_by") or [],
+                     "compute": {"aggregation": compute.get("aggregation", "count"), "metric": compute.get("facet")}}
+                if r.get("log_query"):
+                    out.append(self._log_count(q, entry, wtype))
+                else:
+                    raw = self._span_query(q, entry, wtype)
+                    if raw is not None:
+                        out.append(self._one(dq.parse("q"), {"q": raw}, entry, f"spans: {q['search'].get('query', '')}", wtype))
+            elif r.get("rum_query"):
                 entry["status"] = "manual"
-                entry["notes"].append("legacy event-platform request format not supported")
+                entry["notes"].append("RUM requests are not supported")
         if wtype in ("heatmap", "distribution"):
             out = self._percentile_lines(out, entry)
         return [x for x in out if x]
@@ -219,6 +247,13 @@ class DashboardConverter:
         ctx = self._ctx()
         ctx.refs = refs
         pq = dq.translate(ast, ctx)
+        for name, tv in self.template_vars.items():
+            tag = tv.get("prefix") or name
+            for metric in set(re.findall(r"([A-Za-z_][\w.]*)\{[^}]*\$" + re.escape(name) + r"\b", original)):
+                if self.mapping.attr(tag, metric=metric) != self.mapping.attr(tag):
+                    ctx.approx(f"variable `${name}` filters `{self.mapping.attr(tag)}`, but `{metric}` reads `{tag}` "
+                               f"from `{self.mapping.attr(tag, metric=metric)}` (metric_tags); it does not filter "
+                               "that metric as intended")
         entry["notes"].extend(n for n in ctx.notes if n not in entry["notes"])
         if ctx.status == "manual" or (ctx.status == "approximated" and entry["status"] == "translated"):
             entry["status"] = ctx.status
@@ -229,16 +264,26 @@ class DashboardConverter:
             spec["seriesNameFormat"] = fmt
         return {"kind": "TimeSeriesQuery", "spec": {"plugin": {"kind": "PrometheusTimeSeriesQuery", "spec": spec}}}
 
-    def _span_query(self, q, entry):
+    def _event_window(self, wtype):
+        """Datadog aggregates span and log queries in single-value, top-list and table widgets over the
+        whole time frame: `$__range`, read as the last value. Charts keep per-interval values."""
+        if wtype in SCALAR_WIDGETS:
+            self._event_range = True
+            return "$__range"
+        return "$__interval"
+
+    def _span_query(self, q, entry, wtype=None):
         """A `spans` data-source query -> dq.Raw (formulas can use it like a metric query); None, with
-        the entry marked for review, when it has no Dash0 equivalent."""
+        the entry marked for review, when it has no Dash0 equivalent. Durations stay in nanoseconds, as
+        Datadog's @duration is, so formulas over them (`q / 1000000`) keep their meaning."""
         search = (q.get("search") or {}).get("query", "")
         compute = q.get("compute") or {}
+        window = self._event_window(wtype)
         try:
             eq, notes = spans.event_query(compute.get("aggregation"), compute.get("metric"),
                                           spans.parse_span_search(search, self.mapping),
                                           spans.group_keys([g["facet"] for g in q.get("group_by") or []], self.mapping))
-            built = build(eq, "$__interval", latency_metric=SPAN_DURATION_METRIC)
+            built = build(eq, window, latency_metric=SPAN_DURATION_METRIC)
         except (dq.Untranslatable, ValueError) as e:
             entry["status"] = "manual"
             if str(e) not in entry["notes"]:
@@ -247,9 +292,22 @@ class DashboardConverter:
         entry["notes"].extend(n for n in notes if n not in entry["notes"])
         if entry["status"] == "translated":
             entry["status"] = "approximated"
-        return dq.Raw(spans.with_variables(built.expr, spans.template_variables(search)), list(built.groups))
+        variables = spans.template_variables(search)
+        limit = _top_limit(q, wtype)
 
-    def _log_count(self, q, entry):
+        def finish(expr):
+            expr = spans.with_variables(expr, variables)
+            if eq.fn in ("avg", "sum", "quantile"):
+                expr = f"1e9 * {expr}"
+            return f"topk({limit}, {expr})" if limit else expr
+        if eq.fn in ("avg", "sum", "quantile"):
+            note = "span duration in nanoseconds, as Datadog shows @duration"
+            if note not in entry["notes"]:
+                entry["notes"].append(note)
+        return dq.Raw(finish(built.expr), list(built.groups),
+                      shifted=lambda off: finish(build(eq, window, offset=off, latency_metric=SPAN_DURATION_METRIC).expr))
+
+    def _log_count(self, q, entry, wtype=None):
         notes = []
         agg = (q.get("compute") or {}).get("aggregation", "count")
         if agg != "count":
@@ -259,9 +317,20 @@ class DashboardConverter:
                                   "create a log-derived metric (signal to metrics) and chart that")
             return None
         groups = [to_label(self.mapping.log_field(g["facet"])) for g in q.get("group_by") or []]
-        sel = logs_selector((q.get("search") or {}).get("query", ""), self.mapping, notes)
+        try:
+            sels = logs_selectors((q.get("search") or {}).get("query", ""), self.mapping, notes)
+        except LogsUntranslatable as e:
+            entry["status"] = "manual"
+            entry["notes"].append(str(e))
+            return None
         by = f" by ({', '.join(groups)})" if groups else ""
-        expr = f"sum{by} (increase({sel}[$__interval]))"
+        window = self._event_window(wtype)
+        expr = f"sum{by} ({dq._each(lambda s: f'increase({s}[{window}])', sels)})"
+        if notes and entry["status"] == "translated":
+            entry["status"] = "approximated"
+        limit = _top_limit(q, wtype)
+        if limit:
+            expr = f"topk({limit}, {expr})"
         entry["notes"].extend(notes)
         entry["queries"].append({"source": f"logs: {(q.get('search') or {}).get('query', '')}", "promql": expr})
         spec = {"query": expr}

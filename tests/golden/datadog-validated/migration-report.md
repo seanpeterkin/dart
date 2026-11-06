@@ -9,7 +9,7 @@
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
 
-**Validated against Dash0:** 7 queries return data, 4 parse but return no data yet, 11 rejected.
+**Validated against Dash0:** 8 queries return data, 4 parse but return no data yet, 10 rejected.
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
@@ -126,7 +126,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 | RUM page views | timeseries | 🔴  | `rum` data source not supported |
 | Split by host | split_graph | 🔴  | widget type `split_graph` is not supported by the converter |
 | Span error rate by endpoint | timeseries | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
-| Checkout p95 (spans) | query_value | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
+| Checkout p95 (spans) | query_value | 🟡 · ✔ returns data | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ<br>span duration in nanoseconds, as Datadog shows @duration |
 
 <details><summary>Query translations</summary>
 
@@ -162,7 +162,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
   Dash0: `((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))`
 - **Checkout p95 (spans)**  
   Datadog: `q  where q = service:checkout @http.status_code:2*`  
-  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"2.*"}[$__interval])))`
+  Dash0: `1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"2.*"}[$__range])))`
 
 </details>
 

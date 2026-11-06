@@ -132,8 +132,8 @@ def _value_mapper(values):
 
 
 def _filters(spec):
-    """{label: value} ("~" prefix = regex) -> PromQL matchers."""
-    return [f'{k}=~{quote(str(v)[1:])}' if str(v).startswith("~") else f'{k}={quote(str(v))}'
+    """{label or attribute: value} ("~" prefix = regex) -> PromQL matchers."""
+    return [f'{to_label(k)}=~{quote(str(v)[1:])}' if str(v).startswith("~") else f'{to_label(k)}={quote(str(v))}'
             for k, v in (spec or {}).items()]
 
 
@@ -145,12 +145,21 @@ class Mapping:
                 _merge(self.cfg, yaml.safe_load(f) or {})
 
     def _lookup(self, dd_tag, kind, metric):
+        """-> (attribute, values). An entry with `values` but no `attribute` keeps the attribute the tag
+        would have without it (the default, or the global entry for a per-metric override)."""
         per_metric = (self.cfg.get("metric_tags") or {}).get(metric) or {}
         if dd_tag in per_metric:
-            return _entry(per_metric[dd_tag])
+            attr, values = _entry(per_metric[dd_tag])
+            return attr or self._lookup(dd_tag, kind, None)[0], values
         if kind == "apm" and dd_tag in self.cfg["apm_tags"]:
-            return _entry(self.cfg["apm_tags"][dd_tag])
-        return _entry(self.cfg["tags"].get(dd_tag, dd_tag))
+            attr, values = _entry(self.cfg["apm_tags"][dd_tag])
+            return attr or _entry(DEFAULTS["apm_tags"].get(dd_tag, dd_tag))[0], values
+        attr, values = _entry(self.cfg["tags"].get(dd_tag, dd_tag))
+        return attr or DEFAULTS["tags"].get(dd_tag, dd_tag), values
+
+    def tag_values(self, dd_tag, kind="otel", metric=None):
+        """{datadog value: OTel value} for a tag; {} when only its name is mapped."""
+        return self._lookup(dd_tag, kind, metric)[1]
 
     def attr(self, dd_tag, kind="otel", metric=None):
         return self._lookup(dd_tag, kind, metric)[0] or dd_tag
@@ -199,7 +208,8 @@ class Mapping:
 
     def log_field(self, facet):
         facet = facet.lstrip("@")
-        return _entry(self.cfg["log_fields"].get(facet, facet))[0] or facet
+        return (_entry(self.cfg["log_fields"].get(facet, facet))[0]
+                or _entry(DEFAULTS["log_fields"].get(facet, facet))[0] or facet)
 
     def log_value(self, facet, value):
         return _value_mapper(_entry(self.cfg["log_fields"].get(facet.lstrip("@")))[1])(value)

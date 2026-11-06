@@ -11,12 +11,14 @@ have no span-metric equivalent and raise Untranslatable.
 """
 import re
 
-from ...core.eventquery import SPAN_STATUS_KEY, EventQuery, Filter
+from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_STATUS_KEY, EventQuery, Filter
 from .ddquery import Untranslatable
 from .logs import tokenize
 
 KIND_KEY = "otel.span.kind"
 _TV = re.compile(r"(?:@?[\w.\-]+:)?\$(\w+)(?:\.value)?")   # `env:$env` / `$env`: a dashboard variable
+_NEG_TV = re.compile(r"(?:^|[\s(])(?:-|NOT\s+)(?:@?[\w.\-]+:)?\$\w+")
+_OR_TV = re.compile(r"\bOR\s+(?:@?[\w.\-]+:)?\$\w+|(?:@?[\w.\-]+:)?\$\w+(?:\.value)?\s+OR\b")
 SAMPLING_NOTE = ("Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts "
                  "every span it receives, so counts can differ")
 _QUANTILE = re.compile(r"^(?:pc|p)(\d+(?:\.\d+)?)$")
@@ -56,15 +58,33 @@ def template_variables(q):
 
 
 def with_variables(expr, variables):
-    """Add `$var` matchers to every span selector of a built expression."""
+    """Add `$var` matchers to every span selector of a built expression. Selectors are found by scanning,
+    so a `}` inside a quoted value (`resource_name:"GET /users/{id}"`) is not mistaken for their end."""
     if not variables:
         return expr
-    return re.sub(r'\{(otel_metric_name="dash0\.spans(?:\.\w+)?"[^}]*)\}',
-                  lambda m: "{" + m.group(1) + ", " + ", ".join(variables) + "}", expr)
+    out, i = [], 0
+    while True:
+        j = expr.find(f'{{otel_metric_name="{SPAN_COUNT_METRIC}', i)   # dash0.spans, .duration, .red
+        if j < 0:
+            out.append(expr[i:])
+            return "".join(out)
+        k, quoted = j + 1, False
+        while k < len(expr) and (quoted or expr[k] != "}"):
+            if expr[k] == "\\" and quoted:
+                k += 1
+            elif expr[k] == '"':
+                quoted = not quoted
+            k += 1
+        out.append(expr[i:k] + ", " + ", ".join(variables) + "}")
+        i = k + 1
 
 
 def parse_span_search(q, mapping):
     """Datadog span search -> tuple of eventquery Filters (ANDed); `$var` terms are left to with_variables."""
+    if _NEG_TV.search(q or ""):
+        raise Untranslatable("a negated template variable has no Dash0 equivalent (filter variables cannot be negated)")
+    if _OR_TV.search(q or ""):
+        raise Untranslatable("an OR with a template variable has no single Dash0 span filter")
     filters, pending_or = [], False
     toks = tokenize(_TV.sub(" ", q or ""))
     i = 0
@@ -102,6 +122,8 @@ def parse_span_search(q, mapping):
         else:
             filters.extend(new)
         pending_or = False
+    if pending_or:
+        raise Untranslatable("a span search ending in OR has no Dash0 span filter")
     return tuple(filters)
 
 
@@ -129,5 +151,16 @@ def event_query(aggregation, metric, filters, group_by):
     raise Untranslatable(f"span aggregation `{agg}` has no Dash0 equivalent")
 
 
+_GROUP_KEYS = {"status": SPAN_STATUS_KEY, "span.kind": KIND_KEY, "span_kind": KIND_KEY}
+
+
 def group_keys(facets, mapping):
-    return tuple(mapping.attr(f.lstrip("@"), "apm") for f in facets)
+    """Datadog group-by facets -> OTel attribute keys. `status` groups by the span status code (ERROR /
+    OK / UNSET, where Datadog shows error / ok); `operation_name` has no span attribute to group by."""
+    keys = []
+    for f in facets:
+        f = f.lstrip("@")
+        if f == "operation_name":
+            raise Untranslatable("grouping by `operation_name` has no Dash0 span attribute")
+        keys.append(_GROUP_KEYS.get(f) or mapping.attr(f, "apm"))
+    return tuple(keys)

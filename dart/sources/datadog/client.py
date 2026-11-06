@@ -105,6 +105,6 @@ class Datadog:
             status = e.response.status_code if e.response is not None else None
             if status == 404:
                 return {}
-            hint = (" (the application key needs the `metrics_read` scope)" if status in (401, 403) else "")
+            hint = (" (the application key or access token needs the `metrics_read` scope)" if status in (401, 403) else "")
             raise SourceError(f"Datadog returned HTTP {status} for the metadata of metric `{name}`{hint}; "
                               "metric types decide how counters are translated, so the export stops") from None

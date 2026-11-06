@@ -112,6 +112,7 @@ def build_parser():
                 _convert_args(sp, source)
             else:
                 sp.add_argument("--out", default=writer.default_out(key), help="the convert output directory")
+                source.add_compare_args(sp)
     return p
 
 

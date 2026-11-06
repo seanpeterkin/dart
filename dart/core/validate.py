@@ -33,7 +33,13 @@ def queries(dash_reports, rule_reports):
     def check(expr, variables=None):
         v = _for_validation(expr, variables)
         if v not in results:
-            ok, n, err = d0.query(v)
+            try:
+                ok, n, err = d0.query(v)
+            except Exception as e:  # noqa: BLE001  (one failed query must not end the validation run)
+                ok, n, err = False, 0, f"{type(e).__name__}: {e}"
+            if err and "Delta" in err and "monotonicity" in err:
+                err += (" (an up-down counter sent with delta temporality: Dash0 cannot query it; convert it "
+                        "to cumulative with the Collector's deltatocumulative processor)")
             results[v] = {"result": "error" if not ok else ("data" if n else "empty"), "series": n, "error": err}
             without = unfiltered(expr, variables)
             if without:

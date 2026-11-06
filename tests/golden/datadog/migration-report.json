@@ -218,12 +218,13 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ",
+            "span duration in nanoseconds, as Datadog shows @duration"
           ],
           "queries": [
             {
               "source": "q  where q = service:checkout @http.status_code:2*",
-              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__interval])))"
+              "promql": "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__range])))"
             }
           ],
           "panel_id": "checkout-p95-spans"
