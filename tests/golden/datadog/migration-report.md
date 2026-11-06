@@ -3,8 +3,8 @@
 | | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
-| Widgets | 23 | 7 | 8 | 8 |
-| Alerts | 12 | 3 | 4 | 5 |
+| Widgets | 23 | 10 | 5 | 8 |
+| Alerts | 12 | 4 | 3 | 5 |
 | Synthetic tests | 10 | 4 | 1 | 4 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
@@ -28,7 +28,7 @@ Set the secrets in `terraform/terraform.tfvars` (see the `.example`).
 
 ### 🟡 High CPU on {{host.name}}
 Datadog (metric alert): `avg(last_5m):avg:system.cpu.user{env:prod} by {host} > 90`  
-Dash0: `100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold`  
+Dash0: `100 * avg by (host_name) (avg_over_time({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}[5m])) > $__threshold`  
 Channels: `@slack-ops-alerts`, `@pagerduty-checkout-oncall`
 - option `notify_no_data=True` not carried over; review in Dash0
 - option `renotify_interval=30` not carried over; review in Dash0
@@ -44,11 +44,11 @@ Datadog (log alert): `logs("service:checkout status:error -\"health check\"").in
 Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold`  
 Channels: `@webhook-incident-bot`
 
-### 🟡 Checkout p95 latency
+### ✅ Checkout p95 latency
 Datadog (query alert): `percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5`  
 Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold`  
 Channels: `@teams-checkout-channel`
-- Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0
+- read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead
 
 ### ✅ Order volume drop
 Datadog (query alert): `pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50`  
@@ -57,7 +57,7 @@ Channels: `@slack-ops-alerts`
 
 ### 🔴 Checkout latency anomaly
 Datadog (query alert): `avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1`  
-Dash0: `avg_over_time((avg ({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}))[15m:1m]) >= $__threshold` 
+Dash0: `avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[15m])) >= $__threshold` 
 - `anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human
 
 ### 🔴 Payment duration (log measure)
@@ -81,12 +81,12 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod status:error").rollup("count").by("resource_name").last("5m") > 20`  
 Dash0: `sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", deployment_environment_name="prod", otel_span_status_code="ERROR"}[5m])) > $__threshold`  
 Channels: `@slack-ops-alerts`
-- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning
 
 ### 🟡 Checkout span latency
 Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod").rollup("avg", "@duration").last("10m") > 1500000000`  
-Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` 
-- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` 
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning
 - span duration in nanoseconds, as Datadog's threshold
 
 ## Synthetic tests → synthetic checks
@@ -111,8 +111,8 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
 |---|---|---|---|
 | Host CPU and load | timeseries | ✅  |  |
 | Order conversion % | query_value | 🟡  | ratio over the whole window shown as the mean of per-interval ratios |
-| Top endpoints by hits | toplist | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
-| p95 latency by service | query_table | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
+| Top endpoints by hits | toplist | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
+| p95 latency by service | query_table | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
 | Request duration | heatmap | 🟡  | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
 | Error logs by service | timeseries | ✅  |  |
@@ -123,8 +123,8 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
 | Checkout errors | timeseries | 🔴  | query not parseable: cannot parse at '* 2' |
 | RUM page views | timeseries | 🔴  | `rum` data source not supported |
 | Split by host | split_graph | 🔴  | widget type `split_graph` is not supported by the converter |
-| Span error rate by endpoint | timeseries | 🟡  | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
-| Checkout p95 (spans) | query_value | 🟡  | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
+| Span error rate by endpoint | timeseries | 🟡  | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning |
+| Checkout p95 (spans) | query_value | 🟡  | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning<br>span duration in nanoseconds, as Datadog shows @duration |
 
 <details><summary>Query translations</summary>
 
@@ -139,7 +139,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
   Dash0: `((100) * (sum (increase({otel_metric_name="checkout.orders.count", $env}[$__interval])))) / (sum (increase({otel_metric_name="checkout.requests.count", $env}[$__interval])))`
 - **Top endpoints by hits**  
   Datadog: `top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()`  
-  Dash0: `topk(10, sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval])))`
+  Dash0: `topk(10, sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval]))))`
 - **p95 latency by service**  
   Datadog: `lat  where lat = p95:trace.http.server.request{$service,env:prod} by {service}`  
   Dash0: `histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", $service, deployment_environment_name="prod"}[$__interval])))`
@@ -160,7 +160,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
   Dash0: `((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))`
 - **Checkout p95 (spans)**  
   Datadog: `q  where q = service:checkout @http.status_code:2*`  
-  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", http_response_status_code=~"2.*"}[$__interval])))`
+  Dash0: `1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"2.*"}[$__range])))`
 
 </details>
 
@@ -169,7 +169,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
 |---|---|---|---|
 | Usable memory % | timeseries | ✅  |  |
 | Network in (bytes/s) | timeseries | ✅  |  |
-| Error ratio | query_value | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
+| Error ratio | query_value | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
 | Queue depth change | change | 🟡  | change widget shown as a table of current values |
 | Free Text | free_text | ✅  |  |
 | Iframe | iframe | 🔴  | iframes are not supported in Dash0 dashboards |
@@ -185,7 +185,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
   Dash0: `sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))`
 - **Error ratio**  
   Datadog: `e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()`  
-  Dash0: `(sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left() (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))`
+  Dash0: `(sum by (service_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval]))))`
 - **Queue depth change**  
   Datadog: `avg:checkout.queue.depth{env:prod} by {kube_namespace}.rollup(max, 60)`  
   Dash0: `avg by (k8s_namespace_name) (max_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[60s]))`

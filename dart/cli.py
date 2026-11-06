@@ -15,7 +15,7 @@ definitions including secrets. Convert refuses a directory that holds another so
 Sources: datadog, sentry
 
 Credentials come from the environment or a .env file:
-  Datadog: DD_SITE, DD_API_KEY, DD_APP_KEY                   (read-only scopes are enough)
+  Datadog: DD_SITE, and DD_ACCESS_TOKEN (personal or service access token) or DD_API_KEY + DD_APP_KEY
   Sentry:  SENTRY_AUTH_TOKEN, SENTRY_ORG, optional SENTRY_BASE_URL   (sentry.io; read-only scopes)
   Dash0:   DASH0_API_URL, DASH0_AUTH_TOKEN, DASH0_DATASET    (for --validate and compare)
 """
@@ -112,6 +112,7 @@ def build_parser():
                 _convert_args(sp, source)
             else:
                 sp.add_argument("--out", default=writer.default_out(key), help="the convert output directory")
+                source.add_compare_args(sp)
     return p
 
 

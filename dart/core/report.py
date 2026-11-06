@@ -111,4 +111,6 @@ def write(out_dir, source, dash_reports, rule_reports, channels, validation=None
 def _vbadge(v):
     if not v:
         return ""
-    return {"data": "· ✔ returns data", "empty": "· ∅ no data yet", "error": f"· ✖ {v.get('error', '')}"}[v["result"]]
+    badge = {"data": "· ✔ returns data", "empty": "· ∅ no data yet", "error": f"· ✖ {v.get('error', '')}"}[v["result"]]
+    # a dashboard variable without a default was left out, so the check ran across every value of it
+    return badge + (f" (checked without {', '.join(v['without'])})" if v.get("without") else "")

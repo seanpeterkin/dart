@@ -15,12 +15,12 @@
             {
               "source": "avg:system.cpu.user{$env} by {host}",
               "promql": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env})",
-              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})"
+              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})"
             },
             {
               "source": "avg:system.load.1{$env}",
               "promql": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", $env})",
-              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})"
+              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})"
             }
           ],
           "panel_id": "host-cpu-and-load"
@@ -37,7 +37,7 @@
             {
               "source": "100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()",
               "promql": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", $env}[$__interval])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", $env}[$__interval])))",
-              "validate": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))"
+              "validate": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "order-conversion"
@@ -46,15 +46,15 @@
           "widget": "Top endpoints by hits",
           "type": "toplist",
           "group": null,
-          "status": "approximated",
+          "status": "translated",
           "notes": [
-            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+            "read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead"
           ],
           "queries": [
             {
               "source": "top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()",
-              "promql": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\", $env}[$__interval])))",
-              "validate": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))"
+              "promql": "topk(10, sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", $env}[$__interval]))))",
+              "validate": "topk(10, sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m]))))"
             }
           ],
           "panel_id": "top-endpoints-by-hits"
@@ -63,9 +63,9 @@
           "widget": "p95 latency by service",
           "type": "query_table",
           "group": null,
-          "status": "approximated",
+          "status": "translated",
           "notes": [
-            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+            "read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead"
           ],
           "queries": [
             {
@@ -93,7 +93,7 @@
             {
               "source": "d  where d = avg:checkout.request.duration{$env}",
               "promql": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", $env}[$__interval])))",
-              "validate": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))"
+              "validate": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "request-duration"
@@ -117,7 +117,7 @@
             {
               "source": "logs: status:error env:$env.value -\"health check\"",
               "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", $env}[$__interval]))",
-              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))"
+              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", deployment_environment_name=\"prod\"}[5m]))"
             }
           ],
           "panel_id": "error-logs-by-service"
@@ -210,13 +210,13 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning"
           ],
           "queries": [
             {
               "source": "100 * errors / hits  where errors = service:checkout status:error env:$env; hits = service:checkout env:$env",
               "promql": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", $env}[$__interval])))",
-              "validate": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))"
+              "validate": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "span-error-rate-by-endpoint"
@@ -227,18 +227,23 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning",
+            "span duration in nanoseconds, as Datadog shows @duration"
           ],
           "queries": [
             {
               "source": "q  where q = service:checkout @http.status_code:2*",
-              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__interval])))",
-              "validate": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[5m])))"
+              "promql": "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__range])))",
+              "validate": "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[1h])))"
             }
           ],
           "panel_id": "checkout-p95-spans"
         }
       ],
+      "variables": {
+        "env": "deployment_environment_name=\"prod\"",
+        "service": null
+      },
       "notes": [],
       "file": "checkout-service-overview.yaml"
     },
@@ -280,15 +285,15 @@
           "widget": "Error ratio",
           "type": "query_value",
           "group": null,
-          "status": "approximated",
+          "status": "translated",
           "notes": [
-            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+            "read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead"
           ],
           "queries": [
             {
               "source": "e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()",
-              "promql": "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[$__interval]))) / on() group_left() (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[$__interval])))",
-              "validate": "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m]))) / on() group_left() (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))"
+              "promql": "(sum by (service_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[$__interval])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[$__interval]))))",
+              "validate": "(sum by (service_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m]))))"
             }
           ],
           "panel_id": "error-ratio"
@@ -342,6 +347,7 @@
           "panel_id": "image"
         }
       ],
+      "variables": {},
       "notes": [],
       "file": "edge-hosts-free-layout.yaml"
     }
@@ -357,7 +363,7 @@
         "option `notify_no_data=True` not carried over; review in Dash0",
         "option `renotify_interval=30` not carried over; review in Dash0"
       ],
-      "promql": "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m]) > $__threshold",
+      "promql": "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m])) > $__threshold",
       "channels": [
         {
           "handle": "@slack-ops-alerts",
@@ -371,7 +377,7 @@
         }
       ],
       "file": "high-cpu-on-host-name.yaml",
-      "promql_validate": "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m])"
+      "promql_validate": "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m]))"
     },
     {
       "name": "Checkout error rate",
@@ -426,9 +432,9 @@
       "id": 1000004,
       "type": "query alert",
       "query": "percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5",
-      "status": "approximated",
+      "status": "translated",
       "notes": [
-        "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+        "read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead"
       ],
       "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
       "channels": [
@@ -468,10 +474,10 @@
       "notes": [
         "`anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human"
       ],
-      "promql": "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m]) >= $__threshold",
+      "promql": "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m])) >= $__threshold",
       "channels": [],
       "file": "checkout-latency-anomaly.yaml",
-      "promql_validate": "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m])"
+      "promql_validate": "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m]))"
     },
     {
       "name": "Payment duration (log measure)",
@@ -534,7 +540,7 @@
       "query": "trace-analytics(\"service:checkout env:prod status:error\").rollup(\"count\").by(\"resource_name\").last(\"5m\") > 20",
       "status": "approximated",
       "notes": [
-        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning"
       ],
       "promql": "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m])) > $__threshold",
       "channels": [
@@ -554,13 +560,13 @@
       "query": "trace-analytics(\"service:checkout env:prod\").rollup(\"avg\", \"@duration\").last(\"10m\") > 1500000000",
       "status": "approximated",
       "notes": [
-        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ",
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog's indexed spans may need retuning",
         "span duration in nanoseconds, as Datadog's threshold"
       ],
-      "promql": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
+      "promql": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
       "channels": [],
       "file": "checkout-span-latency.yaml",
-      "promql_validate": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))"
+      "promql_validate": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))"
     }
   ],
   "synthetics": [
@@ -837,22 +843,22 @@
     }
   },
   "validation": {
-    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})": {
+    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})": {
-      "result": "error",
+    "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})": {
+      "result": "empty",
       "series": 0,
-      "error": "bad_data: 1:2: parse error: unexpected identifier"
-    },
-    "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))": {
-      "result": "data",
-      "series": 3,
       "error": null
     },
-    "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))": {
+    "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[5m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "topk(10, sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m]))))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
@@ -860,32 +866,38 @@
     "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "data",
       "series": 3,
-      "error": null
+      "error": null,
+      "without": [
+        "$service"
+      ]
     },
     "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m] offset 1w)))": {
       "result": "error",
       "series": 0,
-      "error": "bad_data: 1:2: parse error: unexpected identifier"
+      "error": "bad_data: 1:2: parse error: unexpected identifier",
+      "without": [
+        "$service"
+      ]
     },
-    "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))": {
-      "result": "empty",
-      "series": 0,
-      "error": null
-    },
-    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))": {
-      "result": "empty",
-      "series": 0,
-      "error": null
-    },
-    "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))": {
+    "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[5m])))": {
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", deployment_environment_name=\"prod\"}[5m]))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[1h])))": {
+      "result": "data",
+      "series": 3,
+      "error": null
     },
     "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))": {
       "result": "data",
@@ -897,20 +909,20 @@
       "series": 3,
       "error": null
     },
-    "(sum by (service_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m]))) / on() group_left() (sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))": {
-      "result": "empty",
+    "(sum by (service_name) (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m]))))": {
+      "result": "error",
       "series": 0,
-      "error": null
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
     "avg by (k8s_namespace_name) (max_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[60s]))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "100 * avg_over_time((avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}))[5m:1m])": {
-      "result": "error",
-      "series": 0,
-      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m]))": {
+      "result": "data",
+      "series": 3,
+      "error": null
     },
     "(sum (increase({otel_metric_name=\"checkout.errors.count\", deployment_environment_name=\"prod\"}[4h]))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[4h])))": {
       "result": "data",
@@ -932,9 +944,9 @@
       "series": 3,
       "error": null
     },
-    "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m])": {
-      "result": "data",
-      "series": 3,
+    "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m]))": {
+      "result": "empty",
+      "series": 0,
       "error": null
     },
     "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m]))": {
@@ -942,10 +954,10 @@
       "series": 0,
       "error": null
     },
-    "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))": {
-      "result": "data",
-      "series": 3,
-      "error": null
+    "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
     }
   }
 }

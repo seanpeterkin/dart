@@ -124,7 +124,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: (sum by (service_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval]))) / on() group_left() (sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval])))
+                query: (sum by (service_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval]))))
                 seriesNameFormat: '{{service_name}}'
     queue-depth-change:
       kind: Panel

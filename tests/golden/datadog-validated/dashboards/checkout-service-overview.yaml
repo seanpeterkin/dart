@@ -203,7 +203,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: topk(10, sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval])))
+                query: topk(10, sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", $env}[$__interval]))))
                 seriesNameFormat: hits
     p95-latency-by-service:
       kind: Panel
@@ -441,7 +441,7 @@ spec:
         plugin:
           kind: StatChart
           spec:
-            calculation: mean
+            calculation: last-number
             format:
               unit: decimal
               decimalPlaces: 2
@@ -452,4 +452,4 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", http_response_status_code=~"2.*"}[$__interval])))
+                query: 1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"2.*"}[$__range])))

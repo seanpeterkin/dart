@@ -2,10 +2,10 @@
 import re
 
 from ...core import assets
-from ...core.eventquery import build
+from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.promql import to_label, with_threshold
 from . import ddquery as dq, spans
-from .logs import logs_selector
+from .logs import Untranslatable as LogsUntranslatable, logs_selectors
 
 _METRIC_MON = re.compile(
     r"^\s*(?P<tagg>avg|sum|min|max|last|percentile)\((?P<win>last_\w+)\)\s*:\s*(?P<expr>.+?)\s*"
@@ -23,16 +23,18 @@ SUPPORTED_TYPES = {"metric alert", "query alert", "log alert", "trace-analytics 
 
 def window(w):
     """last_5m -> 5m, last_1h -> 1h, last_1d -> 1d, last_1w -> 1w"""
-    m = re.match(r"last_(\d+)([smhdw])", w)
-    if not m:
+    m = re.fullmatch(r"last_(\d+)([smhdw])", w)
+    if not m or int(m.group(1)) == 0:
         raise dq.TranslationError(f"unsupported window {w}")
+    if int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)] > 90 * 86400:
+        raise dq.TranslationError(f"window {w} is longer than 90 days")
     return m.group(1) + m.group(2)
 
 
 def parse_handles(message):
     """Notification handles in a message, each once (alert and recovery blocks often repeat them)."""
     channels = []
-    for h in dict.fromkeys(_HANDLE.findall(message or "")):
+    for h in dict.fromkeys(_HANDLE.findall(message if isinstance(message, str) else "")):
         if "@" in h:
             channels.append({"handle": f"@{h}", "type": "email_v2", "target": h})
             continue
@@ -54,9 +56,10 @@ def plain_name(name):
     return re.sub(r"\s+", " ", text).strip() or "untitled"
 
 
-def convert_message(msg, mapping, warning=None, kind="otel"):
+def convert_message(msg, mapping, warning=None, kind="otel", metric=None):
     """DD monitor template -> Prometheus alert template. `kind` "apm" names tags as span labels
     (`{{resource_name.name}}` -> dash0_operation_name) for span and trace.* monitors."""
+    msg = msg if isinstance(msg, str) else ""
     text = _HANDLE.sub("", msg or "")
     text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", text)       # {{#is_alert}} {{/is_warning}} ...
     text = re.sub(r"\{\{\s*value\s*\}\}", '{{ $value | printf "%.2f" }}', text)
@@ -66,7 +69,7 @@ def convert_message(msg, mapping, warning=None, kind="otel"):
     def tag(m):
         key = m.group(1)
         key = re.sub(r"^log\.attributes\.", "", key)
-        return "{{ $labels." + to_label(mapping.attr(key, kind)) + " }}"
+        return "{{ $labels." + to_label(mapping.attr(key, kind, metric)) + " }}"
     text = re.sub(r"\{\{\s*([\w.\-]+?)\.name\s*\}\}", tag, text)
     text = re.sub(r"\{\{\s*(log\.attributes\.[\w.\-]+)\s*\}\}", tag, text)
     return re.sub(r"[ \t]+", " ", text).strip()
@@ -129,6 +132,9 @@ class MonitorConverter:
 
         kind = "apm" if mon.get("type") == "trace-analytics alert" or re.search(r"\btrace\.", mon.get("query") or "") \
             else "otel"
+        # the first metric decides per-metric tag names (metric_tags) in the message, as in the rule's labels
+        first = re.search(r"(?:\b(?:avg|sum|min|max|count|p\d+(?:\.\d+)?):)?([A-Za-z_][\w.]*)\{", mon.get("query") or "")
+        metric = first.group(1) if first and mon.get("type") in ("metric alert", "query alert") else None
         labels = {}
         for t in mon.get("tags") or []:
             if ":" in t:
@@ -136,9 +142,9 @@ class MonitorConverter:
                 labels[to_label(k)] = v
         doc, adjustments = assets.check_rule(
             self.source, name, plain_name(name), entry["promql"],
-            summary=convert_message(name, self.mapping, kind=kind) or plain_name(name),
-            description=(convert_message(mon.get("message"), self.mapping, warn, kind=kind)
-                         or convert_message(name, self.mapping, kind=kind) or plain_name(name)),
+            summary=convert_message(name, self.mapping, kind=kind, metric=metric) or plain_name(name),
+            description=(convert_message(mon.get("message"), self.mapping, warn, kind=kind, metric=metric)
+                         or convert_message(name, self.mapping, kind=kind, metric=metric) or plain_name(name)),
             critical=assets.number(crit), degraded=assets.number(warn) if warn is not None else None,
             labels=labels, source_id=mon.get("id", ""),
             review_notes=list(entry["notes"]) if status == "manual" else None)
@@ -172,6 +178,8 @@ class MonitorConverter:
         ctx = dq.Ctx(mapping=self.mapping, mode="monitor", window=win,
                      time_agg=None if tagg == "percentile" else tagg, metric_types=self.metric_types, offset=offset)
         pq = dq.translate(dq.parse(text), ctx)
+        if pq.scalar:
+            raise dq.TranslationError("the query has no metric")
         return pq.expr, ctx.notes, ctx.status
 
     def _log_expr(self, q):
@@ -189,9 +197,15 @@ class MonitorConverter:
         win = chain.get("last", '"5m"').strip('"')
         if not re.fullmatch(r"\d+[smhdw]", win):
             raise dq.TranslationError(f"log monitor window `{win}` is not a duration")
-        sel = logs_selector(m.group("q").replace('\\"', '"'), self.mapping, notes)
+        try:
+            sels = logs_selectors(m.group("q").replace('\\"', '"'), self.mapping, notes)
+        except LogsUntranslatable as e:
+            raise dq.Untranslatable(str(e)) from None
         by = f" by ({', '.join(groups)})" if groups else ""
-        return f"sum{by} (increase({sel}[{win}]))", m.group("cmp"), notes, status
+        expr = f"sum{by} ({dq._each(lambda s: f'increase({s}[{win}])', sels)})"
+        if not groups and m.group("cmp") in ("<", "<="):
+            expr = f"(({expr}) or vector(0))"   # no matching logs is a count of 0, as in Datadog
+        return expr, m.group("cmp"), notes, ("approximated" if notes else status)
 
 
     def _span_expr(self, q):
@@ -206,7 +220,7 @@ class MonitorConverter:
         # a "below N" count must fire on silence: no spans is a count of 0, as in Datadog
         fill = m.group("cmp") in ("<", "<=") and eq.fn == "count" and not eq.group_by
         try:
-            built = build(eq, win, fill_zero=fill)
+            built = build(eq, win, fill_zero=fill, latency_metric=SPAN_DURATION_METRIC)
         except ValueError as e:
             raise dq.Untranslatable(str(e)) from None
         expr = built.expr

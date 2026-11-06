@@ -1,7 +1,8 @@
 """
 Datadog span search (Trace Explorer syntax: `spans` dashboard queries, trace-analytics monitors) ->
-core.eventquery filters, so spans get the same Dash0 PromQL (`dash0.spans` counts, `dash0.spans.red`
-latency) every source uses.
+core.eventquery filters, so spans get the same Dash0 PromQL every source uses: `dash0.spans` counts and
+`dash0.spans.duration` latency (both cover every span kind and attribute, like a Datadog span search;
+`dash0.spans.red` holds server operations only).
 
 Fields map like APM tags (mapping.attr(..., "apm")): `service`, `env`, `resource_name`, `@http.status_code`
 and any `@attribute`. `status:error|ok` is the span status, `span.kind` the span kind, and
@@ -10,14 +11,15 @@ have no span-metric equivalent and raise Untranslatable.
 """
 import re
 
-from ...core.eventquery import SPAN_STATUS_KEY, EventQuery, Filter
+from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_STATUS_KEY, EventQuery, Filter
 from .ddquery import Untranslatable
-from .logs import tokenize
+from .logs import BoolParser, check_variables, dnf, tokenize
 
 KIND_KEY = "otel.span.kind"
 _TV = re.compile(r"(?:@?[\w.\-]+:)?\$(\w+)(?:\.value)?")   # `env:$env` / `$env`: a dashboard variable
 SAMPLING_NOTE = ("Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts "
-                 "every span it receives, so counts can differ")
+                 "the spans it stores, after its sampling rules, so counts can differ and a count threshold "
+                 "tuned on Datadog's indexed spans may need retuning")
 _QUANTILE = re.compile(r"^(?:pc|p)(\d+(?:\.\d+)?)$")
 
 
@@ -55,53 +57,91 @@ def template_variables(q):
 
 
 def with_variables(expr, variables):
-    """Add `$var` matchers to every span selector of a built expression."""
+    """Add `$var` matchers to every span selector of a built expression. Selectors are found by scanning,
+    so a `}` inside a quoted value (`resource_name:"GET /users/{id}"`) is not mistaken for their end."""
     if not variables:
         return expr
-    return re.sub(r'\{(otel_metric_name="dash0\.spans(?:\.red)?"[^}]*)\}',
-                  lambda m: "{" + m.group(1) + ", " + ", ".join(variables) + "}", expr)
+    out, i = [], 0
+    while True:
+        j = expr.find(f'{{otel_metric_name="{SPAN_COUNT_METRIC}', i)   # dash0.spans, .duration, .red
+        if j < 0:
+            out.append(expr[i:])
+            return "".join(out)
+        k, quoted = j + 1, False
+        while k < len(expr) and (quoted or expr[k] != "}"):
+            if expr[k] == "\\" and quoted:
+                k += 1
+            elif expr[k] == '"':
+                quoted = not quoted
+            k += 1
+        out.append(expr[i:k] + ", " + ", ".join(variables) + "}")
+        i = k + 1
+
+
+def _span_terms(t, mapping):
+    """One search token -> the Filters it stands for (ANDed), or None for `*`."""
+    neg = False
+    if t.startswith("-"):
+        neg, t = True, t[1:]
+    if t.startswith("NOT "):
+        neg, t = True, t[4:].strip()
+    if t == "*":
+        return None
+    m = re.match(r'^(@?[\w.\-]+):(.+)$', t)
+    if not m:
+        raise Untranslatable(f"full-text span search `{t}` has no Dash0 span-metric equivalent")
+    field, raw = m.group(1).lstrip("@"), m.group(2)
+    vals = [v.strip().strip('"') for v in re.split(r"\s+OR\s+", raw.strip("()"))]
+    if any(v[:1] in "<>[{" for v in vals):
+        raise Untranslatable(f"range search `{t}` has no Dash0 span-metric equivalent")
+    return _field_filter(field, "is_not" if neg else "is", vals, mapping)
+
+
+def _flip(f):
+    if f.op not in ("is", "is_not"):
+        raise Untranslatable("a negated existence filter has no Dash0 span filter")
+    return Filter(f.key, "is_not" if f.op == "is" else "is", f.values)
+
+
+def _merge(conjs):
+    """Alternatives that differ only in one value of one field (`service:a OR service:b`) are one filter."""
+    changed = True
+    while changed and len(conjs) > 1:
+        changed = False
+        for a in range(len(conjs)):
+            for b in range(a + 1, len(conjs)):
+                x, y = conjs[a], conjs[b]
+                only_x = [f for f in x if f not in y]
+                only_y = [f for f in y if f not in x]
+                if len(x) == len(y) and len(only_x) == len(only_y) == 1 and only_x[0].op == only_y[0].op == "is" \
+                        and only_x[0].key == only_y[0].key:
+                    merged = Filter(only_x[0].key, "is", tuple(dict.fromkeys(only_x[0].values + only_y[0].values)))
+                    conjs[a] = [merged if f == only_x[0] else f for f in x]
+                    del conjs[b]
+                    changed = True
+                    break
+            if changed:
+                break
+    return conjs
 
 
 def parse_span_search(q, mapping):
-    """Datadog span search -> tuple of eventquery Filters (ANDed); `$var` terms are left to with_variables."""
-    filters, pending_or = [], False
+    """Datadog span search -> tuple of eventquery Filters (ANDed); `$var` terms are left to with_variables.
+    The search is parsed as a boolean expression; one that needs a union of different fields (span
+    metrics are summed per selector, so a union would double-count) raises Untranslatable."""
+    check_variables(q, Untranslatable)
     toks = tokenize(_TV.sub(" ", q or ""))
-    i = 0
-    while i < len(toks):
-        t = toks[i]
-        i += 1
-        if t in ("AND", "(", ")"):
-            continue
-        if t == "OR":
-            pending_or = True
-            continue
-        neg = False
-        if t.startswith("-"):
-            neg, t = True, t[1:]
-        if t.startswith("NOT "):
-            neg, t = True, t[4:].strip()
-        elif t == "NOT" and i < len(toks):
-            neg, t = True, toks[i]
-            i += 1
-        if t == "*":
-            continue
-        m = re.match(r'^(@?[\w.\-]+):(.+)$', t)
-        if not m:
-            raise Untranslatable(f"full-text span search `{t}` has no Dash0 span-metric equivalent")
-        field, raw = m.group(1).lstrip("@"), m.group(2)
-        vals = [v.strip().strip('"') for v in re.split(r"\s+OR\s+", raw.strip("()"))]
-        if any(v[:1] in "<>[{" for v in vals):
-            raise Untranslatable(f"range search `{t}` has no Dash0 span-metric equivalent")
-        new = _field_filter(field, "is_not" if neg else "is", vals, mapping)
-        if pending_or:
-            last = filters[-1] if filters else None
-            if len(new) != 1 or last is None or (last.key, last.op) != (new[0].key, new[0].op) or new[0].op != "is":
-                raise Untranslatable("OR across different span fields has no single Dash0 span filter")
-            filters[-1] = Filter(last.key, "is", last.values + new[0].values)
-        else:
-            filters.extend(new)
-        pending_or = False
-    return tuple(filters)
+    if toks and (toks[0] == "OR" or toks[-1] == "OR"):
+        raise Untranslatable("a span search starting or ending in OR has no Dash0 span filter")
+    conjs = []
+    for c in dnf(BoolParser(toks, lambda t: _span_terms(t, mapping)).expr(), _flip, Untranslatable):
+        c = list(dict.fromkeys(c))
+        if c not in conjs:
+            conjs.append(c)
+    conjs = _merge(conjs) or [[]]
+    if len(conjs) != 1:
+        raise Untranslatable("OR across different span fields has no single Dash0 span filter")
+    return tuple(conjs[0])
 
 
 def event_query(aggregation, metric, filters, group_by):
@@ -128,5 +168,16 @@ def event_query(aggregation, metric, filters, group_by):
     raise Untranslatable(f"span aggregation `{agg}` has no Dash0 equivalent")
 
 
+_GROUP_KEYS = {"status": SPAN_STATUS_KEY, "span.kind": KIND_KEY, "span_kind": KIND_KEY}
+
+
 def group_keys(facets, mapping):
-    return tuple(mapping.attr(f.lstrip("@"), "apm") for f in facets)
+    """Datadog group-by facets -> OTel attribute keys. `status` groups by the span status code (ERROR /
+    OK / UNSET, where Datadog shows error / ok); `operation_name` has no span attribute to group by."""
+    keys = []
+    for f in facets:
+        f = f.lstrip("@")
+        if f == "operation_name":
+            raise Untranslatable("grouping by `operation_name` has no Dash0 span attribute")
+        keys.append(_GROUP_KEYS.get(f) or mapping.attr(f, "apm"))
+    return tuple(keys)

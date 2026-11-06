@@ -35,6 +35,7 @@ The tool assumes your telemetry is OpenTelemetry: services instrumented with OTe
 | --- | --- | --- |
 | Datadog API key | Organization Settings, API Keys | Any API key |
 | Datadog application key | Organization Settings, Application Keys | `dashboards_read`, `monitors_read`, `metrics_read`, `synthetics_read` |
+| Or: a Datadog personal or service access token | Personal Settings (personal), or a service account (service) | The same scopes. Set it as `DD_ACCESS_TOKEN` instead of both keys; it is sent as a Bearer token |
 | Dash0 auth token | Dash0 Settings, Auth Tokens | Query the target dataset; create and update dashboards, check rules, synthetic checks and notification channels |
 
 The Datadog keys only need read access: the tool never changes anything in Datadog.
@@ -60,6 +61,8 @@ Create `.env` from `.env.example` (the tool also reads these from the environmen
 DD_SITE=datadoghq.com          # datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com ...
 DD_API_KEY=...
 DD_APP_KEY=...
+# or, instead of both keys, a personal or service access token:
+# DD_ACCESS_TOKEN=...
 DASH0_API_URL=https://api.<region>.aws.dash0.com
 DASH0_AUTH_TOKEN=auth_...
 DASH0_DATASET=default
@@ -205,7 +208,7 @@ terraform apply
 ./dart.sh compare datadog
 ```
 
-For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same clock-aligned window, then prints both values per group with the difference:
+For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same window, ending a minute before the last complete minute (Datadog is still ingesting its newest minute), then prints both values per group with the difference:
 
 ```text
 Payment failures spiking
@@ -217,7 +220,7 @@ Payment failures spiking
 - A group on one side only, or a large gap, usually points to a tag or attribute name mismatch: fix it with a mapping entry and re-run convert.
 - Small counts can differ by one or two because PromQL extrapolates counter increases.
 - It is a snapshot of current values, so results are most telling while there is real traffic or errors to measure.
-- Metric and log monitors are checked; change, anomaly and needs-review monitors are skipped.
+- Metric, log and `trace-analytics` monitors are checked; change, anomaly and needs-review monitors are skipped.
 
 For synthetic tests, `compare` prints Datadog's latest result per location next to a fresh Dash0 test run of the converted check:
 
@@ -228,7 +231,7 @@ Order API POST echo
   dash0    us-north-virginia      passed       35 ms   HTTP 200, 4/4 assertions
 ```
 
-It needs both platforms receiving the same data, the Dash0 token, and a Datadog application key with the `timeseries_query` scope (plus `logs_read_data` to check log monitors and `synthetics_read` for synthetic tests).
+Pass the mapping file you converted with (`--mapping`), so value mappings line up the groups. It needs both platforms receiving the same data, the Dash0 token, and a Datadog application key or access token with the `timeseries_query` scope (plus `logs_read_data` to check log monitors and `synthetics_read` for synthetic tests).
 
 ## Customizing mappings
 
@@ -313,7 +316,7 @@ metric_tags:
 | `metric_tags` | tag, on one metric only | attribute (and values) | None; overrides `tags` for that metric |
 | `apm_tags` | tag on `trace.*` metrics | span attribute | `resource_name` to `dash0.operation.name`, `http.status_code` to `http.response.status_code` |
 | `apm_operations` | `trace.<operation>` name | span kind, plus optional `filters` | `http.server.request` to SERVER, `http.client.request` to CLIENT. An operation not listed counts every span of the service, and the report says so |
-| `apm_unsampled` | (true or false) | whether every span reaches Dash0 | `false`: `trace.*` translations are marked approximated, because Datadog computes them before sampling |
+| `apm_unsampled` | (true or false) | whether anything samples spans before Dash0 stores them | `false` (default): server operations read `dash0.spans.red`, counted before Dash0's sampling rules, and other `trace.*` translations read sampled span metrics and are marked approximated. `true`: nothing samples spans (SDK, Collector or Dash0 sampling rules), so every `trace.*` translation reads the stored spans (`dash0.spans`, `dash0.spans.duration`), which then count every span (see APM metrics under Known differences) |
 | `host_metrics` | Agent-style host metric | hostmetrics metric, filter and scale | `system.cpu.user` to `system.cpu.utilization` with `cpu.mode=user`, times 100 |
 | `log_fields` | log search facet (and optionally its values) | log record field (and values) | `service` to `service.name`, `host` to `host.name` |
 | `log_status` | log `status:` value | severity range | `error` to ERROR or FATAL, `warn` to WARN |
@@ -333,9 +336,10 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Tags `service`, `env`, `host`, `version` and other tags | OTel attributes as labels (`service_name`, `payment_provider` …) | Translated |
 | `otel.`-prefixed metrics | The original OTel metric | Translated |
 | Agent-style host metrics (`system.cpu.user`, `system.load.1`, `system.mem.usable`, `system.net.bytes_rcvd` …) | OTel hostmetrics | Translated |
-| APM `trace.<op>.hits` / `.errors` / latency | Dash0 span metrics `dash0.spans` / `dash0.spans.red` | Translated |
+| APM `trace.<op>.hits` / `.errors` / latency of server operations | `dash0.spans.red`, which Dash0 computes from every span before its sampling rules, as Datadog computes `trace.*` metrics. With `apm_unsampled: true`, the stored spans (`dash0.spans`, `dash0.spans.duration`) | Translated |
+| APM `trace.*` of client or unmapped operations, or filtered / grouped by other attributes | `dash0.spans` counts and `dash0.spans.duration` latency (sampled) | Approximated |
 | Log searches (`service:x status:error @attr:v "text"`) | `dash0.logs` counts, or LogTable filters | Translated |
-| Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.red` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
+| Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.duration` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
 | Template variables (`$env`) | Dash0 filter variables | Translated |
 | Formulas and comparisons, `top()`, `week_before()`, `timeshift()`, `per_second()`, `per_minute()`, `abs()`, `default_zero()`, `count_nonzero()` … | PromQL arithmetic, `topk` / `bottomk`, `offset`, `rate`, `or vector(0)`, `count` … | Translated |
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
@@ -387,9 +391,9 @@ Expect these differences between the two platforms:
 | Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
-| Span search counts | Counts from `spans` queries and `trace-analytics` monitors can be higher in Dash0 | Datadog reads indexed spans, which its retention filters choose; Dash0 counts every span it receives |
-| APM metric counts | `trace.*` counts can be lower in Dash0 | Datadog computes them from every span before sampling; Dash0 measures the spans it receives. Without sampling before Dash0, set `apm_unsampled: true` |
-| Up-down counters with delta temporality | Queries over them are rejected ("does not support ... Sum, temporality Delta and monotonicity false") | Dash0 cannot query non-monotonic sums sent as deltas. Send them as cumulative (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=lowmemory` keeps up-down counters cumulative) or add the Collector's `deltatocumulative` processor |
+| Span search counts | Counts from `spans` queries and `trace-analytics` monitors can differ, so a count threshold may need retuning | Datadog reads the spans it ingested and indexed (its default retention filters keep every error span and a sample of the rest, so error counts can match while totals do not); Dash0 counts the spans it stored, after its sampling rules |
+| APM metrics | `trace.*` of server operations match within a few percent; client operations and other attributes can read lower | Server operations come from `dash0.spans.red`, counted before Dash0's sampling rules. `dash0.spans.red` holds server operations with a fixed set of labels only, so anything else reads sampled spans. When nothing samples your spans, set `apm_unsampled: true`: every `trace.*` query then reads the stored spans, which match Datadog's counts. Spans dropped before they reach Dash0 (SDK or Collector sampling) are missing from both |
+| Up-down counters with delta temporality | Queries over them are rejected ("does not support ... Sum, temporality Delta and monotonicity false"); `--validate` says so next to the query | Dash0 accepts these at ingest but cannot query them. SDK temporality presets keep up-down counters cumulative, so they usually come from a receiver or a custom exporter: convert them with the Collector's `deltatocumulative` processor |
 | Check rule names | Rules appear as `datadog - <monitor name>` | Dash0 shows PrometheusRule check rules as group name and alert name |
 | Long windows | Rules over more than 70 minutes evaluate every 5 minutes | A Dash0 requirement; the tool sets it automatically |
 | Percentiles | Datadog p95 can be missing while Dash0 has it | Datadog only computes percentiles on a distribution after they are enabled on that metric |
@@ -461,12 +465,13 @@ Export flags: `--project SLUG` (repeatable) limits monitors and alerts to those 
 | `export datadog` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
 | `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0/datadog`), `--mapping FILE`, `--dataset NAME`, `--validate` |
 | `migrate datadog` | `export` then `convert` in one run; output to `--out` (default `dash0/datadog`), the bundle to `--bundle` (default `datadog-export`) | All flags of both |
-| `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output, default `dash0/datadog`) |
+| `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output, default `dash0/datadog`), `--mapping FILE` |
 
 | Environment variable | Used by | Purpose |
 | --- | --- | --- |
 | `DD_SITE` | export, compare | Datadog site, default `datadoghq.com` |
 | `DD_API_KEY`, `DD_APP_KEY` | export, compare | Datadog read access |
+| `DD_ACCESS_TOKEN` | export, compare | A personal or service access token, used instead of both keys |
 | `DASH0_API_URL`, `DASH0_AUTH_TOKEN` | convert `--validate`, compare, Terraform | Dash0 API access |
 | `DASH0_DATASET` | convert, compare | Target dataset; also the Terraform default unless `--dataset` is given |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` | export sentry | Sentry read access; token scopes in [Sentry (preview)](#sentry-preview) |

@@ -8,7 +8,7 @@ spec:
     interval: 1m0s
     rules:
     - alert: Checkout latency anomaly
-      expr: avg_over_time((avg ({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}))[15m:1m]) >= $__threshold
+      expr: avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[15m])) >= $__threshold
       for: 0s
       keep_firing_for: 0s
       annotations:

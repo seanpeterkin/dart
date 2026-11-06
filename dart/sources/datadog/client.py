@@ -12,12 +12,24 @@ RETRY_STATUS = (500, 502, 503, 504)
 MAX_RATE_LIMIT_SLEEP = 300          # a longer X-RateLimit-Reset wait is distrusted: back off instead
 
 
+def auth_headers(api_key=None, app_key=None, access_token=None):
+    """A personal or service access token (DD_ACCESS_TOKEN, sent as a Bearer token, no API key needed), else
+    an API key plus an application key."""
+    token = access_token or os.environ.get("DD_ACCESS_TOKEN")
+    if token:
+        return {"Authorization": f"Bearer {token}"}
+    api_key, app_key = api_key or os.environ.get("DD_API_KEY"), app_key or os.environ.get("DD_APP_KEY")
+    if not (api_key and app_key):
+        raise SourceError("no Datadog credentials: set DD_ACCESS_TOKEN (a personal or service access token), or "
+                          "DD_API_KEY and DD_APP_KEY")
+    return {"DD-API-KEY": api_key, "DD-APPLICATION-KEY": app_key}
+
+
 class Datadog:
-    def __init__(self, site=None, api_key=None, app_key=None, session=None, sleep=time.sleep):
+    def __init__(self, site=None, api_key=None, app_key=None, session=None, sleep=time.sleep, access_token=None):
         site = site or os.environ.get("DD_SITE", "datadoghq.com")
         self.base = f"https://api.{site}"
-        self.h = {"DD-API-KEY": api_key or os.environ["DD_API_KEY"],
-                  "DD-APPLICATION-KEY": app_key or os.environ["DD_APP_KEY"]}
+        self.h = auth_headers(api_key, app_key, access_token)
         self.session = session or requests.Session()
         self.sleep = sleep
 
@@ -93,6 +105,6 @@ class Datadog:
             status = e.response.status_code if e.response is not None else None
             if status == 404:
                 return {}
-            hint = (" (the application key needs the `metrics_read` scope)" if status in (401, 403) else "")
+            hint = (" (the application key or access token needs the `metrics_read` scope)" if status in (401, 403) else "")
             raise SourceError(f"Datadog returned HTTP {status} for the metadata of metric `{name}`{hint}; "
                               "metric types decide how counters are translated, so the export stops") from None

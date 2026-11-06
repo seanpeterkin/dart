@@ -19,6 +19,9 @@ class Source:
     def add_export_args(self, parser):
         """Filters for `export` / `migrate` (credentials come from the environment)."""
 
+    def add_compare_args(self, parser):
+        """Optional: flags for `dart compare <source>`."""
+
     def add_convert_args(self, parser):
         """Extra options for `convert` / `migrate`."""
 
