@@ -32,6 +32,12 @@ class MQ:
     filters: List[str]
     groups: List[str]
     modifiers: List[tuple]  # (name, [args])
+    # The scope as an OR of conjunctions; one entry (`filters`) unless the scope ORs different tags,
+    # which becomes a union of selectors.
+    alts: List[List[str]] = field(default_factory=list)
+
+    def conjunctions(self):
+        return self.alts or [self.filters]
 
 
 @dataclass
@@ -119,7 +125,7 @@ _SCOPE_TOKEN = re.compile(r"""\s*(?:
     | (?P<comma>,)
     | (?P<op>AND|OR|NOT)(?=[\s(]|$)
     | (?P<in>[\w.\-/@]+\s+(?:NOT\s+)?IN\s*\([^)]*\))
-    | (?P<term>!?[\w.\-/@$]+(?::(?:\([^)]*\)|[^\s,()]+))?)
+    | (?P<term>!?(?:\*|[\w.\-/@$]+(?::(?:\([^)]*\)|[^\s,()]+))?))
     )""", re.X)
 
 
@@ -152,13 +158,9 @@ def _term_values(term):
 
 
 class _ScopeParser:
-    """Datadog boolean scope -> a conjunction of terms in the single-term syntax translate_filter reads.
+    """Datadog boolean scope -> syntax tree of terms in the single-term syntax translate_filter reads.
 
-    expr := and (OR and)* ; and := unary ((AND | ,) unary)* ; unary := NOT unary | ( expr ) | term
-    A conjunction maps onto one selector. An OR of plain terms on one key becomes `key:(a OR b)` (a
-    regex); NOT of that becomes `!key:(a OR b)`. Anything else (an OR across keys, or mixed with AND)
-    cannot be a single selector, so it is Untranslatable rather than a merged regex that matches
-    something else."""
+    expr := and (OR and)* ; and := unary ((AND | ,) unary)* ; unary := NOT unary | ( expr ) | term"""
 
     def __init__(self, scope):
         self.toks, self.i = _scope_tokens(scope), 0
@@ -205,47 +207,121 @@ class _ScopeParser:
         raise TranslationError(f"unexpected {val!r} in scope")
 
 
-def _flatten(node, scope):
-    """Parsed scope -> list of terms ANDed together."""
+MAX_ALTERNATIVES = 16   # a scope that expands to more conjunctions than this is left for a person
+
+
+def _negate(term):
+    return term[1:] if term.startswith("!") else "!" + term
+
+
+def _dnf(node, scope):
+    """Syntax tree -> OR of conjunctions (lists of terms), with NOT pushed onto the terms (De Morgan)."""
     kind, val = node
     if kind == "term":
-        return [val]
-    if kind == "and":
-        return [t for n in val for t in _flatten(n, scope)]
-    if kind == "not":
-        inner = _flatten(val, scope)
-        if len(inner) != 1:   # NOT (a AND b) is an OR across terms
-            raise Untranslatable(f"scope `{scope}` negates several conditions together; no single Dash0 selector")
-        t = inner[0]
-        return [t[1:] if t.startswith("!") else "!" + t]
+        return [[val]]
     if kind == "or":
-        terms = [_flatten(n, scope) for n in val]
-        if any(len(t) != 1 for t in terms):
-            raise Untranslatable(f"scope `{scope}` mixes OR with AND; no single Dash0 selector")
-        terms = [t[0] for t in terms]
-        keys = {_term_key(t) for t in terms}
-        values = [_term_values(t) for t in terms]
-        if len(keys) != 1 or None in keys or any(t.startswith("!") for t in terms) or None in values:
-            raise Untranslatable(f"scope `{scope}` has an OR across different tags; no single Dash0 selector")
-        joined = [v for vs in values for v in vs]
-        return [f"{keys.pop()}:({' OR '.join(joined)})"]
+        return [c for n in val for c in _dnf(n, scope)]
+    if kind == "and":
+        out = [[]]
+        for n in val:
+            out = [a + b for a in out for b in _dnf(n, scope)]
+            if len(out) > MAX_ALTERNATIVES:
+                break
+        return out
+    if kind == "not":   # NOT (c1 OR c2) = NOT c1 AND NOT c2 ; NOT (t1 AND t2) = !t1 OR !t2
+        out = [[]]
+        for conj in _dnf(val, scope):
+            out = [a + [_negate(t)] for a in out for t in conj]
+            if len(out) > MAX_ALTERNATIVES:
+                break
+        return out
     raise TranslationError(f"unsupported scope `{scope}`")
 
 
-def split_filters(scope):
-    """Datadog scope -> list of single-term filters, ANDed: `a:b,!c:d,$env`, `a:b AND (c:d OR c:e)`,
-    `NOT a:(x OR y)`, `a IN (x,y)`. Boolean forms that are not a conjunction raise Untranslatable."""
+def _same_key_values(a, b):
+    """`k:x` and `k:y` (both positive, or both negated) -> merged term `k:(x OR y)`; None otherwise."""
+    if a.startswith("!") != b.startswith("!"):
+        return None
+    ka, kb = _term_key(a), _term_key(b)
+    va, vb = _term_values(a), _term_values(b)
+    if ka is None or ka != kb or va is None or vb is None:
+        return None
+    return ("!" if a.startswith("!") else "") + f"{ka}:({' OR '.join(dict.fromkeys(va + vb))})"
+
+
+def _tidy(conj):
+    """Drop `*` terms and duplicates; `!k:a AND !k:b` is `!k:(a OR b)` (one regex matcher)."""
+    out = []
+    for t in conj:
+        if t in ("*", "!*") or t in out:
+            continue
+        merged = next(((i, m) for i, u in enumerate(out) if u.startswith("!") and t.startswith("!")
+                       for m in [_same_key_values(u, t)] if m), None)
+        if merged:
+            out[merged[0]] = merged[1]
+        else:
+            out.append(t)
+    return out
+
+
+def _merge_alternatives(conjs):
+    """Conjunctions that differ only in one positive term on the same key merge into `key:(a OR b)`:
+    `env:prod OR env:staging` stays a single selector with a regex."""
+    changed = True
+    while changed and len(conjs) > 1:
+        changed = False
+        for i in range(len(conjs)):
+            for j in range(i + 1, len(conjs)):
+                a, b = conjs[i], conjs[j]
+                only_a = [t for t in a if t not in b]
+                only_b = [t for t in b if t not in a]
+                if len(a) != len(b) or len(only_a) != 1 or len(only_b) != 1 or only_a[0].startswith("!"):
+                    continue
+                m = _same_key_values(only_a[0], only_b[0])
+                if m:
+                    conjs[i] = [m if t == only_a[0] else t for t in a]
+                    del conjs[j]
+                    changed = True
+                    break
+            if changed:
+                break
+    return conjs
+
+
+def split_scope(scope):
+    """Datadog scope -> OR of conjunctions of single-term filters. One conjunction (the usual case:
+    `a:b,!c:d,$env`, `a:b AND (c:d OR c:e)`, `NOT a:(x OR y)`, `a IN (x,y)`) is one selector; several
+    (`service:a OR peer.service:a`) become a union of selectors."""
     scope = scope.strip()
     if scope in ("", "*"):
-        return []
-    terms = _flatten(_ScopeParser(scope).parse(), scope)
-    return [t for t in terms if t not in ("*", "!*")]
+        return [[]]
+    conjs = []
+    for c in _dnf(_ScopeParser(scope).parse(), scope):
+        c = _tidy(c)
+        if not c:   # one alternative matches everything, so the whole scope does
+            return [[]]
+        if c not in conjs:
+            conjs.append(c)
+    conjs = _merge_alternatives(conjs)
+    if len(conjs) > MAX_ALTERNATIVES:
+        raise Untranslatable(f"scope `{scope}` expands to more than {MAX_ALTERNATIVES} alternatives")
+    return conjs
+
+
+def split_filters(scope):
+    """Datadog scope -> list of single-term filters, ANDed. A scope that needs a union of selectors
+    (an OR across different tags) raises Untranslatable; translate_mq handles those through split_scope."""
+    conjs = split_scope(scope)
+    if len(conjs) != 1:
+        raise Untranslatable(f"scope `{scope}` has an OR across different tags; no single Dash0 selector")
+    return conjs[0]
 
 
 def parse_mq(m):
     mods = [(name, [a.strip().strip("'\"") for a in _split_top(args)]) for name, args in _MOD_RE.findall(m.group("mods") or "")]
+    conjs = split_scope(m.group("filters"))
     return MQ(raw=m.group(0).strip(), agg=m.group("agg"), metric=m.group("metric"),
-              filters=split_filters(m.group("filters")),
+              filters=conjs[0], alts=conjs if len(conjs) > 1 else [],
               groups=[g.strip() for g in (m.group("by") or "").split(",") if g.strip()],
               modifiers=mods)
 
@@ -381,6 +457,7 @@ class Ctx:
     status: str = "translated"       # translated | approximated | manual
     offset: str = ""
     group_labels: list = field(default_factory=list)
+    metric: Optional[str] = None     # the Datadog metric being translated (for per-metric tag mappings)
 
     def approx(self, note):
         self.notes.append(note)
@@ -417,8 +494,8 @@ def translate_filter(f, ctx, metric_kind="otel"):
         f = f.strip()
     m = re.match(r"^([\w.\-/@]+)\s+(NOT\s+)?IN\s*\((.*)\)$", f, re.I)
     if m:
-        key = ctx.mapping.label(m.group(1), metric_kind)
-        raw = [v.strip().strip("'\"") for v in m.group(3).split(",")]
+        key, val_map = ctx.mapping.tag(m.group(1), metric_kind, ctx.metric)
+        raw = [val_map(v.strip().strip("'\"")) for v in m.group(3).split(",")]
         n = neg ^ bool(m.group(2))
         if any(matches_any_value(v) for v in raw):
             return [exists_matcher(key, n)]
@@ -428,18 +505,20 @@ def translate_filter(f, ctx, metric_kind="otel"):
     if not m:
         # bare tag (DD allows `{production}`): label must exist
         ctx.approx(f"bare tag `{f}` mapped to an existence check")
-        key = ctx.mapping.label(f, metric_kind)
+        key = ctx.mapping.label(f, metric_kind, ctx.metric)
         return [exists_matcher(key, neg)]
     raw_key, val = m.group(1), m.group(2).strip()
     if val.startswith("$"):
         return [val.split(".")[0]]
     ors = [v.strip() for v in re.split(r"\s+OR\s+", val.strip("()"))]
-    key, val_map = ctx.mapping.tag(raw_key, metric_kind)
+    key, val_map = ctx.mapping.tag(raw_key, metric_kind, ctx.metric)
     vals = [val_map(v) for v in ors]
     if any(matches_any_value(v) for v in vals):  # `tag:*` (or `*` in an OR): the tag is present
         return [exists_matcher(key, neg)]
-    # DD lowercases tag values; DD-normalized resource names also lose their case
-    ci = raw_key == "resource_name" or any(ctx.mapping.case_insensitive(key, v) for v in vals)
+    # DD lowercases tag values; DD-normalized resource names also lose their case. A value the mapping
+    # file translated is the exact OTel value, so it is compared exactly.
+    ci = raw_key == "resource_name" or any(ctx.mapping.case_insensitive(key, v)
+                                           for o, v in zip(ors, vals, strict=True) if v == o)
     if len(vals) == 1 and "*" not in vals[0] and "?" not in vals[0] and not ci:
         return [f'{key}{"!=" if neg else "="}{_q(vals[0])}']
     rx = "|".join(_wild(v) for v in vals)
@@ -456,6 +535,18 @@ def selector(name, filters, ctx, metric_kind="otel", extra=None):
             continue
         parts.extend(translate_filter(f, ctx, metric_kind))
     return "{" + ", ".join(parts) + "}"
+
+
+def selectors(name, mq, ctx, metric_kind="otel", extra=None):
+    """One selector per alternative of the query's scope (see split_scope)."""
+    return [selector(name, conj, ctx, metric_kind, extra) for conj in mq.conjunctions()]
+
+
+def _each(make, sels):
+    """`make(selector)` for each selector, as a union: `(rate(a[5m]) or rate(b[5m]))`. A series both
+    selectors match appears once, because `or` keeps the left-hand series of an identical label set."""
+    parts = [make(s) for s in sels]
+    return parts[0] if len(parts) == 1 else "(" + " or ".join(parts) + ")"
 
 
 def _by(groups):
@@ -493,6 +584,7 @@ TIME_FN = {"avg": "avg_over_time", "sum": "sum_over_time", "min": "min_over_time
 
 
 def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
+    ctx.metric = mq.metric
     mods = dict(mq.modifiers)
     agg = mq.agg or "avg"
     for name in mods:
@@ -514,15 +606,17 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
     #    remaps (hostmetrics) keep their original under an `otel.` prefix.
     kind = metric_kind_of(mq, ctx)
     if mq.metric.startswith("otel."):
-        mq = MQ(mq.raw, mq.agg, mq.metric[len("otel."):], mq.filters, mq.groups, mq.modifiers)
-    groups = [ctx.mapping.label(g) for g in mq.groups]
-    sel = selector(mq.metric, mq.filters, ctx)
+        mq = MQ(mq.raw, mq.agg, mq.metric[len("otel."):], mq.filters, mq.groups, mq.modifiers, mq.alts)
+    groups = [ctx.mapping.label(g, metric=ctx.metric) for g in mq.groups]
+    sels = selectors(mq.metric, mq, ctx)
     w = ctx.window
+    rollup = mods.get("rollup") or []
+    rollup_secs = rollup[1] + "s" if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]) else None
     if kind == "distribution" and "rollup" in mods and len(mods["rollup"]) > 1 and ctx.mode == "dashboard":
         w = mods["rollup"][1] + "s"
     if kind == "distribution":
         fn = "increase" if ("as_count" in mods or (agg in ("count", "sum") and "as_rate" not in mods)) else "rate"
-        inner = f"sum{_by(groups)} ({fn}({_rng(sel, w, ctx)}))"
+        inner = f"sum{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, w, ctx)})', sels)})"
         if agg.startswith("p"):
             q = float(agg[1:]) / 100
             return PQ(f"histogram_quantile({q:g}, {inner.replace('increase(', 'rate(')})", groups)
@@ -540,26 +634,32 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
         sp = SPACE.get(agg, "sum")
         if ctx.mode == "monitor" and ctx.time_agg not in (None, "sum", "avg") or (
                 ctx.mode == "monitor" and ctx.time_agg == "avg" and fn == "increase"):
-            # e.g. max(last_10m): sum:x.as_count() -> max of per-minute counts
-            inner = f"{sp}{_by(groups)} ({fn}({_rng(sel, '1m', ctx)}))"
-            return PQ(f"{TIME_FN[ctx.time_agg]}(({inner})[{ctx.window}:1m])", groups)
-        return PQ(f"{sp}{_by(groups)} ({fn}({_rng(sel, w, ctx)}))", groups)
+            # e.g. max(last_10m): sum:x.as_count() -> max of per-minute (or per-rollup) counts
+            step = rollup_secs or "1m"
+            inner = f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, step, ctx)})', sels)})"
+            return PQ(f"{TIME_FN[ctx.time_agg]}(({inner})[{ctx.window}:{step}])", groups)
+        return PQ(f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, w, ctx)})', sels)})", groups)
     # gauge
     sp = SPACE.get(agg, "avg")
-    if "rollup" in mods:
-        r = mods["rollup"]
-        method = r[0] if r else "avg"
-        secs = r[1] if len(r) > 1 else None
-        if method in TIME_FN and secs:
-            return PQ(f"{sp}{_by(groups)} ({TIME_FN[method]}({_rng(sel, secs + 's', ctx)}))", groups)
-        ctx.approx(f"`.rollup({', '.join(r)})` approximated")
+    if rollup:
+        method = rollup[0]
+        if method in TIME_FN and rollup_secs:
+            e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[method]}({_rng(s, rollup_secs, ctx)})', sels)})"
+            return PQ(_over_window(e, ctx, rollup_secs), groups)
+        ctx.approx(f"`.rollup({', '.join(rollup)})` approximated")
+    return PQ(_over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx), groups)
+
+
+def _over_window(e, ctx, step="1m"):
+    """A monitor's time aggregation over its window (`max(last_1h):` -> max_over_time over 1h of `step`
+    buckets), applied after any `.rollup()`; dashboards and `last` keep the expression as it is."""
     if ctx.mode == "monitor" and ctx.time_agg in TIME_FN and ctx.time_agg != "last":
-        return PQ(f"{TIME_FN[ctx.time_agg]}(({sp}{_by(groups)} ({_inst(sel, ctx)}))[{ctx.window}:1m])", groups)
-    return PQ(f"{sp}{_by(groups)} ({_inst(sel, ctx)})", groups)
+        return f"{TIME_FN[ctx.time_agg]}(({e})[{ctx.window}:{step}])"
+    return e
 
 
 def _translate_host(mq, agg, mods, hm, ctx):
-    groups = [ctx.mapping.label(g) for g in mq.groups]
+    groups = [ctx.mapping.label(g, metric=mq.metric) for g in mq.groups]
     extra = [f'{k}={_q(v)}' if not str(v).startswith("~") else f'{k}=~{_q(v[1:])}'
              for k, v in (hm.get("filters") or {}).items()]
     sp = SPACE.get(agg, "avg")
@@ -567,6 +667,11 @@ def _translate_host(mq, agg, mods, hm, ctx):
     if note:
         ctx.notes.append(note)
     if "expr" in hm:  # templated ratio etc.
+        if len(mq.conjunctions()) > 1:
+            raise Untranslatable(f"`{mq.metric}` uses a templated mapping; an OR across tags in its scope "
+                                 "cannot be filled into the template")
+        if mods.get("rollup"):
+            ctx.approx(f"`.rollup({', '.join(mods['rollup'])})` not applied to templated `{mq.metric}`")
         filt = "".join(", " + m for f in mq.filters for m in
                        ([f.split(".")[0]] if f.startswith("$") else translate_filter(f, ctx)))
         e = (hm["expr"].replace("{,by}", "".join(", " + g for g in groups if g != "host_name"))
@@ -574,14 +679,18 @@ def _translate_host(mq, agg, mods, hm, ctx):
         e = e.replace(" by ()", "")
         e = re.sub(r"by \(([^)]*)\)", lambda m: "by (" + ", ".join(dict.fromkeys(x.strip() for x in m.group(1).split(","))) + ")", e)
         return PQ(e, groups)
-    sel = selector(hm["otel"], mq.filters, ctx, extra=extra)
+    sels = selectors(hm["otel"], mq, ctx, extra=extra)
     scale = hm.get("scale")
+    rollup = mods.get("rollup") or []
+    rollup_secs = rollup[1] + "s" if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]) else None
     if hm.get("kind") == "counter":
-        e = f"{sp if sp != 'avg' else 'sum'}{_by(groups)} (rate({_rng(sel, ctx.window if ctx.mode == 'monitor' else '$__interval', ctx)}))"
+        rw = ctx.window if ctx.mode == 'monitor' else '$__interval'
+        e = f"{sp if sp != 'avg' else 'sum'}{_by(groups)} ({_each(lambda s: f'rate({_rng(s, rw, ctx)})', sels)})"
+    elif rollup and rollup[0] in TIME_FN and rollup_secs:
+        e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[rollup[0]]}({_rng(s, rollup_secs, ctx)})', sels)})"
+        e = _over_window(e, ctx, rollup_secs)
     else:
-        e = f"{sp}{_by(groups)} ({_inst(sel, ctx)})"
-        if ctx.mode == "monitor" and ctx.time_agg in TIME_FN and ctx.time_agg != "last":
-            e = f"{TIME_FN[ctx.time_agg]}(({e})[{ctx.window}:1m])"
+        e = _over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx)
     if scale:
         e = f"{scale} * {e}"
     return PQ(e, groups)
@@ -591,23 +700,33 @@ def _translate_apm(mq, agg, mods, ctx):
     """trace.<op>.hits / .errors / trace.<op> (latency distribution) -> SPAN_COUNT_METRIC / SPAN_LATENCY_METRIC"""
     m = re.match(r"^trace\.(.+?)(\.(hits|errors|duration|apdex|hits\.by_http_status|errors\.by_http_status))?$", mq.metric)
     op, suffix = m.group(1), (m.group(3) or "")
-    kind_filter = ctx.mapping.apm_span_kind(op)
-    groups = [ctx.mapping.label(g, "apm") for g in mq.groups]
-    extra = [f'otel_span_kind="{kind_filter}"'] if kind_filter else []
+    operation = ctx.mapping.apm_operation(op)
+    groups = [ctx.mapping.label(g, "apm", mq.metric) for g in mq.groups]
+    if operation is None:
+        kind_filter, extra = None, []
+        ctx.approx(f"APM operation `{op}` is not in the mapping's `apm_operations`, so every span of the "
+                   "service is counted; add it with a span `kind` and `filters` to select its spans")
+    else:
+        kind_filter, op_filters = operation
+        extra = ([f'otel_span_kind="{kind_filter}"'] if kind_filter else []) + op_filters
+    if not ctx.mapping.apm_unsampled():
+        ctx.approx("Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the "
+                   "spans it receives, so counts are lower (and latency can shift) when traces are sampled "
+                   "before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0")
     w = ctx.window
     if suffix in ("hits", "errors", "hits.by_http_status", "errors.by_http_status"):
         if suffix.startswith("errors"):
             extra.append('otel_span_status_code="ERROR"')
-        sel = selector(SPAN_COUNT_METRIC, mq.filters, ctx, "apm", extra)
+        sels = selectors(SPAN_COUNT_METRIC, mq, ctx, "apm", extra)
         fn = "rate" if "as_rate" in mods else "increase"
         sp = SPACE.get(agg, "sum")
-        return PQ(f"{sp}{_by(groups)} ({fn}({_rng(sel, w, ctx)}))", groups)
+        return PQ(f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, w, ctx)})', sels)})", groups)
     if suffix in ("", "duration"):
         if suffix == "duration":
             ctx.approx("`trace.*.duration` (total time) approximated as average span duration")
             agg = "avg"
-        sel = selector(SPAN_LATENCY_METRIC, mq.filters, ctx, "apm", extra)
-        inner = f"sum{_by(groups)} (rate({_rng(sel, w, ctx)}))"
+        sels = selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra)
+        inner = f"sum{_by(groups)} ({_each(lambda s: f'rate({_rng(s, w, ctx)})', sels)})"
         if agg.startswith("p"):
             return PQ(f"histogram_quantile({float(agg[1:]) / 100:g}, {inner})", groups)
         if agg == "avg":
@@ -663,18 +782,32 @@ def translate(node, ctx: Ctx) -> PQ:
     raise TranslationError(f"unsupported node {node!r}")
 
 
+def _number(node, fn):
+    """A numeric function argument (`5`, `-1`, `-(1)`) as text; anything else is a TranslationError."""
+    if isinstance(node, Num):
+        return node.value
+    if isinstance(node, Neg):
+        inner = _number(node.expr, fn)
+        return inner[1:] if inner.startswith("-") else "-" + inner
+    raise TranslationError(f"`{fn}()` needs a number here, got {node!r}")
+
+
 def _translate_call(node: Call, ctx: Ctx) -> PQ:
     n, args = node.name, node.args
+    if not args:
+        raise TranslationError(f"`{n}()` without arguments")
     if n in ("top", "bottom") or re.match(r"^(top|bottom)\d+", n):
         inner = translate(args[0], ctx)
-        k = args[1].value if len(args) > 1 and isinstance(args[1], Num) else (re.sub(r"\D", "", n) or "10")
+        k = _number(args[1], n) if len(args) > 1 and isinstance(args[1], Num) else (re.sub(r"\D", "", n) or "10")
         direction = args[3].value if len(args) > 3 and isinstance(args[3], Str) else ("asc" if n.startswith("bottom") else "desc")
         fn = "bottomk" if direction == "asc" else "topk"
         return PQ(f"{fn}({k}, {inner.expr})", inner.groups)
     if n in OFFSETS or n == "timeshift":
         prev = ctx.offset
         if n == "timeshift":
-            secs = abs(int(float(args[1].value if isinstance(args[1], Num) else args[1].expr.value)))
+            if len(args) < 2:
+                raise TranslationError("`timeshift()` needs a shift in seconds")
+            secs = abs(int(float(_number(args[1], n))))
             ctx.offset = f"{secs}s"
         else:
             ctx.offset = OFFSETS[n]
@@ -697,14 +830,18 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
         p = translate(args[0], ctx)
         return PQ(f"{PASSTHRU[n]}({p.expr})", p.groups)
     if n in ("clamp_min", "clamp_max"):
+        if len(args) < 2:
+            raise TranslationError(f"`{n}()` needs a bound")
         p = translate(args[0], ctx)
-        return PQ(f"{n}({p.expr}, {args[1].value})", p.groups)
+        return PQ(f"{n}({p.expr}, {_number(args[1], n)})", p.groups)
     if n == "default_zero":
         p = translate(args[0], ctx)
         if p.groups:
             ctx.approx("`default_zero()` on a grouped query dropped: a group with no data has no series in "
                        "Dash0 instead of 0")
             return p
+        ctx.notes.append("`default_zero()` kept as `or vector(0)`: a metric that never reaches Dash0 also reads 0, "
+                         "so --validate checks the query without the fill")
         return PQ(f"({p.expr}) or vector(0)", p.groups)
     if n in ("diff", "derivative"):
         p = translate(args[0], ctx)
@@ -728,7 +865,7 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
         ctx.manual(f"`{n}()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human")
         return translate(args[0], ctx)
     ctx.manual(f"function `{n}()` is not supported")
-    return translate(args[0], ctx) if args else PQ("vector(0)", [])
+    return translate(args[0], ctx)
 
 
 # ---------------------------------------------------------------------------

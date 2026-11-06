@@ -28,8 +28,9 @@ def window(w):
 
 
 def parse_handles(message):
+    """Notification handles in a message, each once (alert and recovery blocks often repeat them)."""
     channels = []
-    for h in _HANDLE.findall(message or ""):
+    for h in dict.fromkeys(_HANDLE.findall(message or "")):
         if "@" in h:
             channels.append({"handle": f"@{h}", "type": "email_v2", "target": h})
             continue
@@ -75,7 +76,17 @@ class MonitorConverter:
         self.source = source
 
     def convert(self, mon):
-        """-> (rule_doc or None, report_entry)"""
+        """-> (rule_doc or None, report_entry). One monitor the converter cannot handle becomes an entry for
+        review; it never stops the run."""
+        try:
+            return self._convert(mon)
+        except Exception as e:  # noqa: BLE001  (a converter bug must not abort the whole migration)
+            return None, {"name": mon.get("name", "untitled"), "id": mon.get("id"), "type": str(mon.get("type")),
+                          "query": str(mon.get("query") or ""), "status": "manual", "promql": None,
+                          "notes": [f"DART could not convert this ({type(e).__name__}: {e}); left for review. Please report it with the original query"],
+                          "channels": parse_handles(mon.get("message"))}
+
+    def _convert(self, mon):
         name = mon.get("name", "untitled")
         entry = {"name": name, "id": mon.get("id"), "type": mon.get("type"), "query": mon.get("query"),
                  "status": "translated", "notes": [], "promql": None, "channels": parse_handles(mon.get("message"))}

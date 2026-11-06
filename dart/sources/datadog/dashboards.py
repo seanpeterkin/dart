@@ -64,11 +64,13 @@ class DashboardConverter:
 
     # ----------------------------------------------------------------- variables
     def _variable(self, tv):
-        attr = self.mapping.attr(tv.get("prefix") or tv["name"])
+        tag = tv.get("prefix") or tv["name"]
+        attr = self.mapping.attr(tag)
+        _, val_map = self.mapping.tag(tag)
         default = tv.get("default") or (tv.get("defaults") or ["*"])[0]
         spec = {"name": tv["name"], "attributeKey": attr, "display": {"name": tv["name"]}}
         if default and default != "*":
-            spec.update({"operator": "is", "values": [default]})
+            spec.update({"operator": "is", "values": [val_map(default)]})
         else:
             spec.update({"operator": "is_set", "values": []})
         return {"kind": "Dash0FilterVariable", "spec": spec}
@@ -87,6 +89,11 @@ class DashboardConverter:
             entry["status"] = "manual"
             entry["notes"].append(f"query not parseable: {e}")
             panel = assets.markdown_panel(title, f"**Not migrated automatically.** {e}\n\nOriginal Datadog definition type: `{t}`")
+        except Exception as e:  # noqa: BLE001  (a converter bug must not abort the whole migration)
+            entry["status"] = "manual"
+            entry["queries"] = []
+            entry["notes"].append(f"DART could not convert this ({type(e).__name__}: {e}); left for review. Please report it with the original query")
+            panel = assets.markdown_panel(title, f"**Not migrated automatically.**\n\nOriginal Datadog definition type: `{t}`")
         if panel is None:
             return None
         self.panels[pid] = panel

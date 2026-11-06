@@ -3,8 +3,8 @@
 | | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
-| Widgets | 21 | 10 | 3 | 8 |
-| Alerts | 10 | 4 | 1 | 5 |
+| Widgets | 21 | 7 | 6 | 8 |
+| Alerts | 10 | 3 | 2 | 5 |
 | Synthetic tests | 10 | 4 | 1 | 4 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
@@ -44,10 +44,11 @@ Datadog (log alert): `logs("service:checkout status:error -\"health check\"").in
 Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold`  
 Channels: `@webhook-incident-bot`
 
-### ✅ Checkout p95 latency
+### 🟡 Checkout p95 latency
 Datadog (query alert): `percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5`  
 Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold`  
 Channels: `@teams-checkout-channel`
+- Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0
 
 ### ✅ Order volume drop
 Datadog (query alert): `pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50`  
@@ -98,8 +99,8 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 |---|---|---|---|
 | Host CPU and load | timeseries | ✅  |  |
 | Order conversion % | query_value | 🟡  | ratio over the whole window shown as the mean of per-interval ratios |
-| Top endpoints by hits | toplist | ✅  |  |
-| p95 latency by service | query_table | ✅  |  |
+| Top endpoints by hits | toplist | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
+| p95 latency by service | query_table | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
 | Request duration | heatmap | 🟡  | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
 | Error logs by service | timeseries | ✅  |  |
@@ -148,7 +149,7 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 |---|---|---|---|
 | Usable memory % | timeseries | ✅  |  |
 | Network in (bytes/s) | timeseries | ✅  |  |
-| Error ratio | query_value | ✅  |  |
+| Error ratio | query_value | 🟡  | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
 | Queue depth change | change | 🟡  | change widget shown as a table of current values |
 | Free Text | free_text | ✅  |  |
 | Iframe | iframe | 🔴  | iframes are not supported in Dash0 dashboards |

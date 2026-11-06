@@ -112,7 +112,16 @@ class SyntheticsConverter:
         self.source = source
 
     def convert(self, test):
-        """-> (doc or None, report entry)"""
+        """-> (doc or None, report entry). A test the converter cannot handle becomes an entry for review."""
+        try:
+            return self._convert(test)
+        except Exception as e:  # noqa: BLE001  (a converter bug must not abort the whole migration)
+            ttype, sub = test.get("type"), test.get("subtype", "http")
+            return None, {"name": test.get("name", "untitled"), "id": test.get("public_id"),
+                          "type": f"{ttype}/{sub}" if ttype == "api" else str(ttype), "status": "manual",
+                          "notes": [f"DART could not convert this ({type(e).__name__}: {e}); left for review. Please report it with the original query"], "channels": parse_handles(test.get("message")), "url": None}
+
+    def _convert(self, test):
         name = test.get("name", "untitled")
         ttype, sub = test.get("type"), test.get("subtype", "http")
         url, secret_url = redact_url((test.get("config") or {}).get("request", {}).get("url"))

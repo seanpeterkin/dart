@@ -57,6 +57,7 @@ def parse_search(q, mapping, ctx_notes):
                 continue
             else:
                 key = mapping.log_field(facet)
+                vals = [mapping.log_value(facet, v) for v in vals]
         else:
             key, vals = core_logs.BODY, [t.strip('"')]
         term = (key, "is_not" if neg else "is", vals)

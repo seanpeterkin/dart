@@ -7,6 +7,26 @@ tags:
   # A custom Datadog tag that came from an OTel resource attribute
   team: team.name
 
+# Map values as well as names: Datadog env:production is the cluster as-ue2-prod in OTel
+#   env:
+#     attribute: k8s.cluster.name
+#     values: {production: as-ue2-prod}
+# (log_fields takes the same form, for log searches and log alerts)
+
+# One tag, a different attribute on one metric
+metric_tags:
+  aws.kafka.bytes_in_per_sec:
+    cluster_name: aws.msk.cluster.name
+
+# trace.<operation>.* metrics: the span kind, plus filters that select only that operation's spans
+apm_operations:
+  rpc.handle:
+    kind: SERVER
+    filters: {rpc_system: grpc}
+
+# Every span reaches Dash0 unsampled, so trace.* counts match Datadog's
+# apm_unsampled: true
+
 host_metrics:
   # A Datadog Agent metric you want pointed at a specific OTel metric
   system.mem.pct_usable:
