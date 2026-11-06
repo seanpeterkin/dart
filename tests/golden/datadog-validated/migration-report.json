@@ -203,6 +203,40 @@
           ],
           "queries": [],
           "panel_id": "split-by-host"
+        },
+        {
+          "widget": "Span error rate by endpoint",
+          "type": "timeseries",
+          "group": null,
+          "status": "approximated",
+          "notes": [
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+          ],
+          "queries": [
+            {
+              "source": "100 * errors / hits  where errors = service:checkout status:error env:$env; hits = service:checkout env:$env",
+              "promql": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", $env}[$__interval])))",
+              "validate": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))"
+            }
+          ],
+          "panel_id": "span-error-rate-by-endpoint"
+        },
+        {
+          "widget": "Checkout p95 (spans)",
+          "type": "query_value",
+          "group": null,
+          "status": "approximated",
+          "notes": [
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+          ],
+          "queries": [
+            {
+              "source": "q  where q = service:checkout @http.status_code:2*",
+              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__interval])))",
+              "validate": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[5m])))"
+            }
+          ],
+          "panel_id": "checkout-p95-spans"
         }
       ],
       "notes": [],
@@ -492,6 +526,41 @@
       ],
       "promql": null,
       "channels": []
+    },
+    {
+      "name": "Checkout span errors by endpoint",
+      "id": 1000012,
+      "type": "trace-analytics alert",
+      "query": "trace-analytics(\"service:checkout env:prod status:error\").rollup(\"count\").by(\"resource_name\").last(\"5m\") > 20",
+      "status": "approximated",
+      "notes": [
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+      ],
+      "promql": "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m])) > $__threshold",
+      "channels": [
+        {
+          "handle": "@slack-ops-alerts",
+          "type": "slack",
+          "target": "ops-alerts"
+        }
+      ],
+      "file": "checkout-span-errors-by-endpoint.yaml",
+      "promql_validate": "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m]))"
+    },
+    {
+      "name": "Checkout span latency",
+      "id": 1000013,
+      "type": "trace-analytics alert",
+      "query": "trace-analytics(\"service:checkout env:prod\").rollup(\"avg\", \"@duration\").last(\"10m\") > 1500000000",
+      "status": "approximated",
+      "notes": [
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ",
+        "span duration in nanoseconds, as Datadog's threshold"
+      ],
+      "promql": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
+      "channels": [],
+      "file": "checkout-span-latency.yaml",
+      "promql_validate": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))"
     }
   ],
   "synthetics": [
@@ -808,6 +877,16 @@
       "series": 0,
       "error": null
     },
+    "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
+    "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[5m])))": {
+      "result": "error",
+      "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
+    },
     "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))": {
       "result": "data",
       "series": 3,
@@ -854,6 +933,16 @@
       "error": null
     },
     "avg_over_time((avg ({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}))[15m:1m])": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m]))": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))": {
       "result": "data",
       "series": 3,
       "error": null

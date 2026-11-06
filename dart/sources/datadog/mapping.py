@@ -181,6 +181,15 @@ class Mapping:
             return e.get("kind"), _filters(e.get("filters"))
         return e, []
 
+    def apm_operation_spec(self, op):
+        """-> (span kind or None, {label: value}) as written in the mapping; None when not mapped."""
+        e = self.cfg["apm_operations"].get(op)
+        if e is None:
+            return None
+        if isinstance(e, dict):
+            return e.get("kind"), dict(e.get("filters") or {})
+        return e, {}
+
     def apm_span_kind(self, op):
         e = self.apm_operation(op)
         return e[0] if e else None

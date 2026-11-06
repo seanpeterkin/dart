@@ -1,0 +1,22 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: checkout-span-errors-by-endpoint
+spec:
+  groups:
+  - name: datadog
+    interval: 1m0s
+    rules:
+    - alert: Checkout span errors by endpoint
+      expr: sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", deployment_environment_name="prod", otel_span_status_code="ERROR"}[5m])) > $__threshold
+      for: 0s
+      keep_firing_for: 0s
+      annotations:
+        summary: Checkout span errors by endpoint
+        description: Span errors on {{ $labels.dash0_operation_name }}
+        dash0-threshold-critical: '20'
+        dash0-enabled: 'true'
+      labels:
+        migrated_from: datadog
+        source_id: '1000012'
+        team: checkout

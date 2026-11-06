@@ -335,6 +335,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Agent-style host metrics (`system.cpu.user`, `system.load.1`, `system.mem.usable`, `system.net.bytes_rcvd` …) | OTel hostmetrics | Translated |
 | APM `trace.<op>.hits` / `.errors` / latency | Dash0 span metrics `dash0.spans` / `dash0.spans.red` | Translated |
 | Log searches (`service:x status:error @attr:v "text"`) | `dash0.logs` counts, or LogTable filters | Translated |
+| Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.red` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
 | Template variables (`$env`) | Dash0 filter variables | Translated |
 | Formulas and comparisons, `top()`, `week_before()`, `timeshift()`, `per_second()`, `per_minute()`, `abs()`, `default_zero()`, `count_nonzero()` … | PromQL arithmetic, `topk` / `bottomk`, `offset`, `rate`, `or vector(0)`, `count` … | Translated |
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
@@ -345,6 +346,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Composite, service check, SLO, event, process and RUM monitors | Not converted; the report suggests the Dash0 equivalent | Needs review |
 | Host map, SLO, service summary, event stream, iframe and image widgets | Markdown placeholder panel | Needs review |
 | Log aggregations over a measure (anything other than count) | Not converted | Needs review |
+| Span searches with full text, numeric ranges, an OR across fields, or an aggregation other than count and duration | Not converted | Needs review |
 | Log stream widgets whose search a LogTable filter cannot express (full-text search with a wildcard, or several full-text terms joined by OR) | Markdown placeholder panel | Needs review |
 
 Monitor options without a check-rule equivalent (`notify_no_data`, `evaluation_delay`, `renotify_interval` and similar) are listed per monitor in the report so you can decide how to handle them.
@@ -385,6 +387,7 @@ Expect these differences between the two platforms:
 | Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
+| Span search counts | Counts from `spans` queries and `trace-analytics` monitors can be higher in Dash0 | Datadog reads indexed spans, which its retention filters choose; Dash0 counts every span it receives |
 | APM metric counts | `trace.*` counts can be lower in Dash0 | Datadog computes them from every span before sampling; Dash0 measures the spans it receives. Without sampling before Dash0, set `apm_unsampled: true` |
 | Up-down counters with delta temporality | Queries over them are rejected ("does not support ... Sum, temporality Delta and monotonicity false") | Dash0 cannot query non-monotonic sums sent as deltas. Send them as cumulative (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=lowmemory` keeps up-down counters cumulative) or add the Collector's `deltatocumulative` processor |
 | Check rule names | Rules appear as `datadog - <monitor name>` | Dash0 shows PrometheusRule check rules as group name and alert name |

@@ -97,5 +97,23 @@
     "message": "",
     "tags": [],
     "options": {}
+  },
+  {
+    "id": 1000012,
+    "name": "Checkout span errors by endpoint",
+    "type": "trace-analytics alert",
+    "query": "trace-analytics(\"service:checkout env:prod status:error\").rollup(\"count\").by(\"resource_name\").last(\"5m\") > 20",
+    "message": "Span errors on {{resource_name.name}} @slack-ops-alerts",
+    "tags": ["team:checkout"],
+    "options": {"thresholds": {"critical": 20}}
+  },
+  {
+    "id": 1000013,
+    "name": "Checkout span latency",
+    "type": "trace-analytics alert",
+    "query": "trace-analytics(\"service:checkout env:prod\").rollup(\"avg\", \"@duration\").last(\"10m\") > 1500000000",
+    "message": "Checkout is slow",
+    "tags": ["team:checkout"],
+    "options": {"thresholds": {"critical": 1500000000}}
   }
 ]
