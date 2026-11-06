@@ -10,7 +10,8 @@ def _for_validation(expr):
     e = e.replace("$__interval", "5m").replace("$__rate_interval", "5m").replace("$__range", "1h")
     e = re.sub(r",\s*\$\w+", "", e)
     e = re.sub(r"\{\s*\$\w+\s*,?\s*", "{", e)
-    return e
+    # A fill (`or vector(0)`) would make a metric that never reached Dash0 look like a healthy 0
+    return re.sub(r"\s+or\s+vector\(0\)", "", e)
 
 
 def queries(dash_reports, rule_reports):

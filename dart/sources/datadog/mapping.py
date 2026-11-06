@@ -9,14 +9,20 @@ Defaults match what the Datadog exporter in the OTel Collector does:
   * hostmetrics get remapped to Datadog Agent names (system.cpu.user, ...)
   * the datadog connector turns spans into trace.<operation>.hits/errors/latency
 
-Override any of it with --mapping my-mapping.yaml (same structure as DEFAULTS).
+Override any of it with --mapping my-mapping.yaml (same structure as DEFAULTS). Beyond the defaults:
+  * a `tags` or `log_fields` entry can be {attribute: ..., values: {datadog value: OTel value}} to
+    map values as well as the name (env:production -> k8s.cluster.name="as-ue2-prod")
+  * `metric_tags: {metric: {tag: attribute or {attribute, values}}}` overrides `tags` for one metric
+  * an `apm_operations` entry can be {kind: SERVER, filters: {label: value}} ("~" prefix = regex), so
+    trace.<operation>.* selects that operation's spans instead of every span of the service
+  * `apm_unsampled: true` says every span reaches Dash0 (no sampling), so trace.* counts are exact
 """
 import copy
 import re
 
 import yaml
 
-from ...core.promql import to_label  # noqa: F401  (re-exported for this source's modules)
+from ...core.promql import quote, to_label  # noqa: F401  (to_label is re-exported for this source's modules)
 
 DEFAULTS = {
     # DD tag -> OTel attribute key
@@ -87,6 +93,10 @@ DEFAULTS = {
     # case-insensitively. Resource identity labels are usually lowercase already.
     "case_sensitive_labels": ["service_name", "deployment_environment_name", "host_name", "service_version",
                               "otel_span_kind", "otel_span_status_code"],
+    # tag -> attribute for one metric only, e.g. a CloudWatch dimension that means something else elsewhere
+    "metric_tags": {},
+    # true when every span reaches Dash0 unsampled: trace.* counts then match Datadog's
+    "apm_unsampled": False,
     "log_status": {
         "error": "~ERROR|FATAL",
         "err": "~ERROR|FATAL",
@@ -107,6 +117,26 @@ def _merge(a, b):
     return a
 
 
+def _entry(e):
+    """A mapping entry -> (attribute or None, {datadog value: OTel value})."""
+    if isinstance(e, dict):
+        return e.get("attribute"), {str(k).lower(): str(v) for k, v in (e.get("values") or {}).items()}
+    return e, {}
+
+
+def _value_mapper(values):
+    """Datadog lowercases tag values, so the lookup is case-insensitive; unknown values pass through."""
+    if not values:
+        return lambda v: v
+    return lambda v: values.get(v.lower(), v)
+
+
+def _filters(spec):
+    """{label: value} ("~" prefix = regex) -> PromQL matchers."""
+    return [f'{k}=~{quote(str(v)[1:])}' if str(v).startswith("~") else f'{k}={quote(str(v))}'
+            for k, v in (spec or {}).items()]
+
+
 class Mapping:
     def __init__(self, path=None):
         self.cfg = copy.deepcopy(DEFAULTS)
@@ -114,20 +144,27 @@ class Mapping:
             with open(path) as f:
                 _merge(self.cfg, yaml.safe_load(f) or {})
 
-    def attr(self, dd_tag, kind="otel"):
+    def _lookup(self, dd_tag, kind, metric):
+        per_metric = (self.cfg.get("metric_tags") or {}).get(metric) or {}
+        if dd_tag in per_metric:
+            return _entry(per_metric[dd_tag])
         if kind == "apm" and dd_tag in self.cfg["apm_tags"]:
-            return self.cfg["apm_tags"][dd_tag]
-        return self.cfg["tags"].get(dd_tag, dd_tag)
+            return _entry(self.cfg["apm_tags"][dd_tag])
+        return _entry(self.cfg["tags"].get(dd_tag, dd_tag))
 
-    def label(self, dd_tag, kind="otel"):
-        return to_label(self.attr(dd_tag, kind))
+    def attr(self, dd_tag, kind="otel", metric=None):
+        return self._lookup(dd_tag, kind, metric)[0] or dd_tag
 
-    def tag(self, dd_tag, kind="otel"):
+    def label(self, dd_tag, kind="otel", metric=None):
+        return to_label(self.attr(dd_tag, kind, metric))
+
+    def tag(self, dd_tag, kind="otel", metric=None):
         """-> (label, value_mapper)"""
-        lab = self.label(dd_tag, kind)
-        if kind == "apm" and dd_tag == "resource_name":
+        attr, values = self._lookup(dd_tag, kind, metric)
+        lab = to_label(attr or dd_tag)
+        if kind == "apm" and dd_tag == "resource_name" and not values:
             return lab, _dd_resource_to_operation
-        return lab, (lambda v: v)
+        return lab, _value_mapper(values)
 
     def case_insensitive(self, label, value):
         return label not in self.cfg["case_sensitive_labels"] and any(c.isalpha() for c in value)
@@ -135,12 +172,28 @@ class Mapping:
     def host_metric(self, name):
         return self.cfg["host_metrics"].get(name)
 
+    def apm_operation(self, op):
+        """-> (span kind or None, [extra matchers]); None when the operation is not mapped at all."""
+        e = self.cfg["apm_operations"].get(op)
+        if e is None:
+            return None
+        if isinstance(e, dict):
+            return e.get("kind"), _filters(e.get("filters"))
+        return e, []
+
     def apm_span_kind(self, op):
-        return self.cfg["apm_operations"].get(op)
+        e = self.apm_operation(op)
+        return e[0] if e else None
+
+    def apm_unsampled(self):
+        return bool(self.cfg.get("apm_unsampled"))
 
     def log_field(self, facet):
         facet = facet.lstrip("@")
-        return self.cfg["log_fields"].get(facet, facet)
+        return _entry(self.cfg["log_fields"].get(facet, facet))[0] or facet
+
+    def log_value(self, facet, value):
+        return _value_mapper(_entry(self.cfg["log_fields"].get(facet.lstrip("@")))[1])(value)
 
     def log_status(self, status):
         return self.cfg["log_status"].get(status.lower())

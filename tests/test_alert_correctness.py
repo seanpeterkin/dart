@@ -107,11 +107,12 @@ class BooleanScopeTest(unittest.TestCase):
             with self.assertRaises(dq.Untranslatable, msg=scope):
                 dq.split_filters(scope)
 
-    def test_cross_key_or_monitor_is_manual_with_note(self):
+    def test_cross_key_or_monitor_is_a_union_of_selectors(self):
         doc, entry = convert_monitor(monitor("avg(last_5m):avg:shop.queue.depth{env:prod OR role:web} > 5"))
-        self.assertIsNone(doc)
-        self.assertEqual(entry["status"], "manual")
-        self.assertIn("OR across different tags", entry["notes"][0])
+        self.assertIsNotNone(doc)
+        self.assertEqual(entry["status"], "translated")
+        self.assertIn('({otel_metric_name="shop.queue.depth", deployment_environment_name="prod"} or '
+                      '{otel_metric_name="shop.queue.depth", role=~"(?i)web"})', entry["promql"])
 
 
 class MetricMetadataTest(unittest.TestCase):

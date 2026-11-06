@@ -279,6 +279,26 @@ host_metrics:
 apm_operations:
   # trace.<operation> name: span kind it represents
   rack.request: SERVER
+  # or a kind plus filters that select only that operation's spans
+  rpc.handle:
+    kind: SERVER
+    filters: {rpc_system: grpc}
+```
+
+A name can also map its values. Here Datadog's `env:production` becomes the cluster the data really carries, for metrics and for log searches, and one metric reads `cluster_name` from a different attribute than every other metric:
+
+```yaml
+tags:
+  env:
+    attribute: k8s.cluster.name
+    values: {production: as-ue2-prod, staging: as-ue2-stg}
+log_fields:
+  env:
+    attribute: k8s.cluster.name
+    values: {production: as-ue2-prod, staging: as-ue2-stg}
+metric_tags:
+  aws.kafka.bytes_in_per_sec:
+    cluster_name: aws.msk.cluster.name
 ```
 
 ```bash
@@ -289,11 +309,13 @@ apm_operations:
 
 | Section | Maps a Datadog... | To an OTel... | Default examples |
 | --- | --- | --- | --- |
-| `tags` | tag | attribute | `service` to `service.name`, `env` to `deployment.environment.name`, `host` to `host.name`, `version` to `service.version`, `kube_namespace` to `k8s.namespace.name` |
+| `tags` | tag (and optionally its values) | attribute (and values) | `service` to `service.name`, `env` to `deployment.environment.name`, `host` to `host.name`, `version` to `service.version`, `kube_namespace` to `k8s.namespace.name` |
+| `metric_tags` | tag, on one metric only | attribute (and values) | None; overrides `tags` for that metric |
 | `apm_tags` | tag on `trace.*` metrics | span attribute | `resource_name` to `dash0.operation.name`, `http.status_code` to `http.response.status_code` |
-| `apm_operations` | `trace.<operation>` name | span kind | `http.server.request` to SERVER, `http.client.request` to CLIENT |
+| `apm_operations` | `trace.<operation>` name | span kind, plus optional `filters` | `http.server.request` to SERVER, `http.client.request` to CLIENT. An operation not listed counts every span of the service, and the report says so |
+| `apm_unsampled` | (true or false) | whether every span reaches Dash0 | `false`: `trace.*` translations are marked approximated, because Datadog computes them before sampling |
 | `host_metrics` | Agent-style host metric | hostmetrics metric, filter and scale | `system.cpu.user` to `system.cpu.utilization` with `cpu.mode=user`, times 100 |
-| `log_fields` | log search facet | log record field | `service` to `service.name`, `host` to `host.name` |
+| `log_fields` | log search facet (and optionally its values) | log record field (and values) | `service` to `service.name`, `host` to `host.name` |
 | `log_status` | log `status:` value | severity range | `error` to ERROR or FATAL, `warn` to WARN |
 | `case_sensitive_labels` | (list) | labels compared exactly | Resource identity labels; all other tag values match case-insensitively because Datadog lowercases them |
 
@@ -363,6 +385,8 @@ Expect these differences between the two platforms:
 | Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
+| APM metric counts | `trace.*` counts can be lower in Dash0 | Datadog computes them from every span before sampling; Dash0 measures the spans it receives. Without sampling before Dash0, set `apm_unsampled: true` |
+| Up-down counters with delta temporality | Queries over them are rejected ("does not support ... Sum, temporality Delta and monotonicity false") | Dash0 cannot query non-monotonic sums sent as deltas. Send them as cumulative (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=lowmemory` keeps up-down counters cumulative) or add the Collector's `deltatocumulative` processor |
 | Check rule names | Rules appear as `datadog - <monitor name>` | Dash0 shows PrometheusRule check rules as group name and alert name |
 | Long windows | Rules over more than 70 minutes evaluate every 5 minutes | A Dash0 requirement; the tool sets it automatically |
 | Percentiles | Datadog p95 can be missing while Dash0 has it | Datadog only computes percentiles on a distribution after they are enabled on that metric |

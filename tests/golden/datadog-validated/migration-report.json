@@ -46,8 +46,10 @@
           "widget": "Top endpoints by hits",
           "type": "toplist",
           "group": null,
-          "status": "translated",
-          "notes": [],
+          "status": "approximated",
+          "notes": [
+            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+          ],
           "queries": [
             {
               "source": "top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()",
@@ -61,8 +63,10 @@
           "widget": "p95 latency by service",
           "type": "query_table",
           "group": null,
-          "status": "translated",
-          "notes": [],
+          "status": "approximated",
+          "notes": [
+            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+          ],
           "queries": [
             {
               "source": "lat  where lat = p95:trace.http.server.request{$service,env:prod} by {service}",
@@ -242,8 +246,10 @@
           "widget": "Error ratio",
           "type": "query_value",
           "group": null,
-          "status": "translated",
-          "notes": [],
+          "status": "approximated",
+          "notes": [
+            "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+          ],
           "queries": [
             {
               "source": "e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()",
@@ -386,8 +392,10 @@
       "id": 1000004,
       "type": "query alert",
       "query": "percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5",
-      "status": "translated",
-      "notes": [],
+      "status": "approximated",
+      "notes": [
+        "Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0"
+      ],
       "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",
       "channels": [
         {
