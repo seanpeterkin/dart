@@ -4,7 +4,7 @@ import re
 from ...core import assets
 from ...core.eventquery import build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
-from ...core.promql import to_label
+from ...core.promql import quote, to_label
 from . import ddquery as dq
 from . import spans
 from .logs import logs_selector, logtable_filters
@@ -37,7 +37,7 @@ class DashboardConverter:
 
     # ------------------------------------------------------------------ public
     def convert(self, dd):
-        self.panels, self.report, self.layouts = {}, [], []
+        self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
         self.template_vars = {tv["name"]: tv for tv in dd.get("template_variables") or []}
         free = dd.get("layout_type") == "free"
         top_items = []
@@ -68,11 +68,14 @@ class DashboardConverter:
     def _variable(self, tv):
         tag = tv.get("prefix") or tv["name"]
         attr = self.mapping.attr(tag)
-        _, val_map = self.mapping.tag(tag)
+        label, val_map = self.mapping.tag(tag)
         default = tv.get("default") or (tv.get("defaults") or ["*"])[0]
         spec = {"name": tv["name"], "attributeKey": attr, "display": {"name": tv["name"]}}
+        # what --validate puts in place of `$name` (None: no default, so the query is checked unfiltered)
+        self.variable_matchers[tv["name"]] = None
         if default and default != "*":
             spec.update({"operator": "is", "values": [val_map(default)]})
+            self.variable_matchers[tv["name"]] = f"{label}={quote(val_map(default))}"
         else:
             spec.update({"operator": "is_set", "values": []})
         return {"kind": "Dash0FilterVariable", "spec": spec}

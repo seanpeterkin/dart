@@ -9,7 +9,7 @@
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
 
-**Validated against Dash0:** 9 queries return data, 5 parse but return no data yet, 8 rejected.
+**Validated against Dash0:** 9 queries return data, 4 parse but return no data yet, 9 rejected.
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
@@ -111,13 +111,13 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", servi
 ### Checkout Service Overview  →  `dashboards/checkout-service-overview.yaml`
 | Widget | Type | Status | Notes |
 |---|---|---|---|
-| Host CPU and load | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier · ✖ bad_data: 1:2: parse error: unexpected identifier |  |
-| Order conversion % | query_value | 🟡 · ✔ returns data | ratio over the whole window shown as the mean of per-interval ratios |
-| Top endpoints by hits | toplist | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
-| p95 latency by service | query_table | 🟡 · ✔ returns data · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
-| Request duration | heatmap | 🟡 · ∅ no data yet | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
+| Host CPU and load | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier · ∅ no data yet |  |
+| Order conversion % | query_value | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | ratio over the whole window shown as the mean of per-interval ratios |
+| Top endpoints by hits | toplist | 🟡 · ✔ returns data | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
+| p95 latency by service | query_table | 🟡 · ✔ returns data (checked without $service) · ✖ bad_data: 1:2: parse error: unexpected identifier (checked without $service) | Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the spans it receives, so counts are lower (and latency can shift) when traces are sampled before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0 |
+| Request duration | heatmap | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
-| Error logs by service | timeseries | ✅ · ∅ no data yet |  |
+| Error logs by service | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier |  |
 | Avg payment duration (logs) | query_value | 🔴  | log `avg` over a measure has no Dash0 query equivalent; create a log-derived metric (signal to metrics) and chart that |
 | Checkout errors | log_stream | ✅  | full-text search "timeout" kept as a body `contains` filter |
 | Fleet | hostmap | 🔴  | Host maps have no Dash0 panel; use the Dash0 Infrastructure view (Resources) instead |

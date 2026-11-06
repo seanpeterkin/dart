@@ -15,12 +15,12 @@
             {
               "source": "avg:system.cpu.user{$env} by {host}",
               "promql": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env})",
-              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})"
+              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})"
             },
             {
               "source": "avg:system.load.1{$env}",
               "promql": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", $env})",
-              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})"
+              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})"
             }
           ],
           "panel_id": "host-cpu-and-load"
@@ -37,7 +37,7 @@
             {
               "source": "100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()",
               "promql": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", $env}[$__interval])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", $env}[$__interval])))",
-              "validate": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))"
+              "validate": "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "order-conversion"
@@ -54,7 +54,7 @@
             {
               "source": "top(q, 10, 'mean', 'desc')  where q = sum:trace.http.server.request.hits{service:checkout,$env} by {resource_name}.as_count()",
               "promql": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\", $env}[$__interval])))",
-              "validate": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))"
+              "validate": "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "top-endpoints-by-hits"
@@ -93,7 +93,7 @@
             {
               "source": "d  where d = avg:checkout.request.duration{$env}",
               "promql": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", $env}[$__interval])))",
-              "validate": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))"
+              "validate": "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "request-duration"
@@ -117,7 +117,7 @@
             {
               "source": "logs: status:error env:$env.value -\"health check\"",
               "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", $env}[$__interval]))",
-              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))"
+              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", deployment_environment_name=\"prod\"}[5m]))"
             }
           ],
           "panel_id": "error-logs-by-service"
@@ -216,7 +216,7 @@
             {
               "source": "100 * errors / hits  where errors = service:checkout status:error env:$env; hits = service:checkout env:$env",
               "promql": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", $env}[$__interval])))",
-              "validate": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))"
+              "validate": "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))"
             }
           ],
           "panel_id": "span-error-rate-by-endpoint"
@@ -239,6 +239,10 @@
           "panel_id": "checkout-p95-spans"
         }
       ],
+      "variables": {
+        "env": "deployment_environment_name=\"prod\"",
+        "service": null
+      },
       "notes": [],
       "file": "checkout-service-overview.yaml"
     },
@@ -342,6 +346,7 @@
           "panel_id": "image"
         }
       ],
+      "variables": {},
       "notes": [],
       "file": "edge-hosts-free-layout.yaml"
     }
@@ -837,47 +842,53 @@
     }
   },
   "validation": {
-    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\"})": {
+    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "avg ({otel_metric_name=\"system.cpu.load_average.1m\"})": {
+    "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})": {
+      "result": "empty",
+      "series": 0,
+      "error": null
+    },
+    "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\"}[5m])))": {
+    "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "data",
       "series": 3,
       "error": null
-    },
-    "topk(10, sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", service_name=\"checkout\"}[5m])))": {
-      "result": "error",
-      "series": 0,
-      "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
     "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "data",
       "series": 3,
-      "error": null
+      "error": null,
+      "without": [
+        "$service"
+      ]
     },
     "histogram_quantile(0.95, sum by (service_name) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", deployment_environment_name=\"prod\"}[5m] offset 1w)))": {
       "result": "error",
       "series": 0,
+      "error": "bad_data: 1:2: parse error: unexpected identifier",
+      "without": [
+        "$service"
+      ]
+    },
+    "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\", deployment_environment_name=\"prod\"}[5m])))": {
+      "result": "error",
+      "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "histogram_avg(sum (rate({otel_metric_name=\"checkout.request.duration\"}[5m])))": {
-      "result": "empty",
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", deployment_environment_name=\"prod\"}[5m]))": {
+      "result": "error",
       "series": 0,
-      "error": null
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[5m]))": {
-      "result": "empty",
-      "series": 0,
-      "error": null
-    },
-    "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\"}[5m])))": {
+    "((100) * (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", otel_span_status_code=\"ERROR\", deployment_environment_name=\"prod\"}[5m])))) / (sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"

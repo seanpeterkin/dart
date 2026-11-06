@@ -5,9 +5,20 @@ from .dash0 import Dash0
 from .logs import LOGTABLE_QUERY
 
 
-def _for_validation(expr):
+_VARIABLE = re.compile(r"\$(?!__)(\w+)")
+
+
+def unfiltered(expr, variables=None):
+    """Dashboard variables in `expr` that validation drops, because they have no default value."""
+    return sorted({f"${n}" for n in _VARIABLE.findall(expr) if not (variables or {}).get(n)})
+
+
+def _for_validation(expr, variables=None):
+    """`expr` as Dash0 can run it: no threshold, fixed ranges, and each `$var` replaced by its default
+    (`variables`: {name: matcher}, from the dashboard) or dropped when it has none."""
     e = re.sub(r"\s*(>=|<=|>|<|==|!=)\s*\$__threshold\s*$", "", expr)
     e = e.replace("$__interval", "5m").replace("$__rate_interval", "5m").replace("$__range", "1h")
+    e = _VARIABLE.sub(lambda m: (variables or {}).get(m.group(1)) or m.group(0), e)
     e = re.sub(r",\s*\$\w+", "", e)
     e = re.sub(r"\{\s*\$\w+\s*,?\s*", "{", e)
     # A fill (`or vector(0)`) would make a metric that never reached Dash0 look like a healthy 0
@@ -19,11 +30,14 @@ def queries(dash_reports, rule_reports):
     d0 = Dash0()
     results = {}
 
-    def check(expr):
-        v = _for_validation(expr)
+    def check(expr, variables=None):
+        v = _for_validation(expr, variables)
         if v not in results:
             ok, n, err = d0.query(v)
             results[v] = {"result": "error" if not ok else ("data" if n else "empty"), "series": n, "error": err}
+            without = unfiltered(expr, variables)
+            if without:
+                results[v]["without"] = without
         return v
 
     print("\nValidating translated PromQL against Dash0 ...")
@@ -31,7 +45,7 @@ def queries(dash_reports, rule_reports):
         for w in d["widgets"]:
             for q in w["queries"]:
                 if not q["promql"].startswith(LOGTABLE_QUERY):
-                    q["validate"] = check(q["promql"])
+                    q["validate"] = check(q["promql"], d.get("variables"))
     for m in rule_reports:
         if m.get("promql"):
             m["promql_validate"] = check(m["promql"])

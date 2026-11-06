@@ -35,6 +35,7 @@ The tool assumes your telemetry is OpenTelemetry: services instrumented with OTe
 | --- | --- | --- |
 | Datadog API key | Organization Settings, API Keys | Any API key |
 | Datadog application key | Organization Settings, Application Keys | `dashboards_read`, `monitors_read`, `metrics_read`, `synthetics_read` |
+| Or: a Datadog personal or service access token | Personal Settings (personal), or a service account (service) | The same scopes. Set it as `DD_ACCESS_TOKEN` instead of both keys; it is sent as a Bearer token |
 | Dash0 auth token | Dash0 Settings, Auth Tokens | Query the target dataset; create and update dashboards, check rules, synthetic checks and notification channels |
 
 The Datadog keys only need read access: the tool never changes anything in Datadog.
@@ -60,6 +61,8 @@ Create `.env` from `.env.example` (the tool also reads these from the environmen
 DD_SITE=datadoghq.com          # datadoghq.eu, us3.datadoghq.com, us5.datadoghq.com, ap1.datadoghq.com ...
 DD_API_KEY=...
 DD_APP_KEY=...
+# or, instead of both keys, a personal or service access token:
+# DD_ACCESS_TOKEN=...
 DASH0_API_URL=https://api.<region>.aws.dash0.com
 DASH0_AUTH_TOKEN=auth_...
 DASH0_DATASET=default
@@ -205,7 +208,7 @@ terraform apply
 ./dart.sh compare datadog
 ```
 
-For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same clock-aligned window, then prints both values per group with the difference:
+For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same window, ending at the last complete minute, then prints both values per group with the difference:
 
 ```text
 Payment failures spiking
@@ -467,6 +470,7 @@ Export flags: `--project SLUG` (repeatable) limits monitors and alerts to those 
 | --- | --- | --- |
 | `DD_SITE` | export, compare | Datadog site, default `datadoghq.com` |
 | `DD_API_KEY`, `DD_APP_KEY` | export, compare | Datadog read access |
+| `DD_ACCESS_TOKEN` | export, compare | A personal or service access token, used instead of both keys |
 | `DASH0_API_URL`, `DASH0_AUTH_TOKEN` | convert `--validate`, compare, Terraform | Dash0 API access |
 | `DASH0_DATASET` | convert, compare | Target dataset; also the Terraform default unless `--dataset` is given |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` | export sentry | Sentry read access; token scopes in [Sentry (preview)](#sentry-preview) |

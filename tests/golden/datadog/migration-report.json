@@ -229,6 +229,10 @@
           "panel_id": "checkout-p95-spans"
         }
       ],
+      "variables": {
+        "env": "deployment_environment_name=\"prod\"",
+        "service": null
+      },
       "notes": [],
       "file": "checkout-service-overview.yaml"
     },
@@ -328,6 +332,7 @@
           "panel_id": "image"
         }
       ],
+      "variables": {},
       "notes": [],
       "file": "edge-hosts-free-layout.yaml"
     }

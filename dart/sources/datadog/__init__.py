@@ -253,7 +253,8 @@ class DatadogSource(Source):
             dd = _load_json(os.path.join(ddir, fn))
             doc, widgets = dconv.convert(dd)
             result.dashboards.append(Asset(name=dd["title"], source_id=str(dd.get("id", "")), doc=doc,
-                                           report={"name": dd["title"], "id": dd.get("id"), "widgets": widgets}))
+                                           report={"name": dd["title"], "id": dd.get("id"), "widgets": widgets,
+                                                   "variables": dict(dconv.variable_matchers)}))
 
         mconv = MonitorConverter(mapping, types, self.info)
         # by id, so a re-export that lists monitors in another order converts identically (#34)

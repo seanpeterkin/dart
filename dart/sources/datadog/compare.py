@@ -23,26 +23,38 @@ ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg",
 
 
 def _dd_metric(dd, expr, tagg, win):
+    """The monitor's value per group over the window ending at the last complete minute: Datadog's
+    per-minute rollup (per 5 minutes beyond a day), aggregated here the way the monitor aggregates time."""
     secs = seconds(win)
+    step = 60 if secs <= 86400 else 300
     method = ROLLUP[tagg]
-    # one rollup bucket covering the monitor window
     q = re.sub(r"(\{[^}]*\}(?:\s*by\s*\{[^}]*\})?)((?:\.\w+\([^()]*\))*)",
-               lambda m: m.group(1) + re.sub(r"\.rollup\([^)]*\)", "", m.group(2)) + f".rollup({method}, {secs})", expr)
-    end = _aligned(secs)
+               lambda m: m.group(1) + re.sub(r"\.rollup\([^)]*\)", "", m.group(2)) + f".rollup({method}, {step})", expr)
+    end = _aligned(60)   # the same moment the Dash0 rule is evaluated at, not a multiple of the window
     r = requests.get(dd.base + "/api/v1/query", headers=dd.h, timeout=60,
                      params={"from": end - secs, "to": end, "query": q})
     r.raise_for_status()
     groups = [g.strip() for g in re.findall(r"by\s*\{([^}]*)\}", expr)[0].split(",")] if re.search(r"by\s*\{", expr) else []
     out = {}
     for s in r.json().get("series", []):
-        pts = [(p[0], p[1]) for p in s.get("pointlist", []) if p[1] is not None]
-        if pts:
-            out[_key(s.get("scope", ""), groups)] = pts[-1][1]
+        vals = [p[1] for p in s.get("pointlist", []) if p[1] is not None]
+        if vals:
+            out[_key(s.get("scope", ""), groups, s.get("tag_set"))] = _over_time(tagg, vals)
     return out, end
 
 
+def _over_time(tagg, vals):
+    if tagg == "sum":
+        return sum(vals)
+    if tagg in ("min", "max"):
+        return min(vals) if tagg == "min" else max(vals)
+    if tagg == "last":
+        return vals[-1]
+    return sum(vals) / len(vals)   # avg (and percentile, approximately)
+
+
 def _aligned(secs):
-    """End of the last complete rollup bucket, so both platforms see the same window."""
+    """End of the last complete `secs` bucket."""
     return (int(time.time()) // secs) * secs
 
 
@@ -66,9 +78,25 @@ def _dd_logs(dd, q):
     return out, end
 
 
-def _key(scope, groups):
-    tags = dict(p.partition(":")[::2] for p in scope.split(",") if ":" in p)
+def _key(scope, groups, tag_set=None):
+    """Group values of a Datadog series. `tag_set` holds only the group tags; `scope` also repeats the
+    query's filters, so a filter like `groupid:housekeeping--*` must not stand in for a group value."""
+    tags = {}
+    for part in (tag_set if tag_set else scope.split(",")):
+        k, _, v = part.partition(":")
+        if v and "*" not in v:
+            tags[k] = v
     return ",".join(sorted(tags.get(g, "").lower() for g in groups)) or "*"
+
+
+def _space_agg(expr):
+    m = re.search(r"\b(avg|sum|min|max):", expr)
+    return m.group(1) if m else "avg"
+
+
+def _collapse(values, agg):
+    vals = list(values)
+    return {"sum": sum, "min": min, "max": max}.get(agg, lambda v: sum(v) / len(v))(vals)
 
 
 def _d0(d0, expr, at=None):
@@ -109,6 +137,9 @@ def compare(report_path):
                     continue
                 ddv, at = _dd_metric(dd, mm.group("expr"), mm.group("tagg"), window(mm.group("win")))
             d0v = _d0(d0, m["promql"], at)
+            if list(ddv) == ["*"] and len(d0v) > 1:
+                # Datadog answered with one series for the whole scope: compare with all Dash0 groups together
+                d0v = {"*": _collapse(d0v.values(), _space_agg(q))}
         except Exception as e:  # noqa: BLE001
             rows.append((m["name"], f"error: {e}", {}, {}))
             continue
