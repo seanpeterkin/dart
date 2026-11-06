@@ -111,8 +111,9 @@ class BooleanScopeTest(unittest.TestCase):
         doc, entry = convert_monitor(monitor("avg(last_5m):avg:shop.queue.depth{env:prod OR role:web} > 5"))
         self.assertIsNotNone(doc)
         self.assertEqual(entry["status"], "translated")
-        self.assertIn('({otel_metric_name="shop.queue.depth", deployment_environment_name="prod"} or '
-                      '{otel_metric_name="shop.queue.depth", role=~"(?i)web"})', entry["promql"])
+        self.assertEqual(entry["promql"], 'avg ((avg_over_time({otel_metric_name="shop.queue.depth", '
+                         'deployment_environment_name="prod"}[5m]) or avg_over_time({otel_metric_name="shop.queue.depth", '
+                         'role=~"(?i)web"}[5m]))) > $__threshold')
 
 
 class MetricMetadataTest(unittest.TestCase):

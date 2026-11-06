@@ -107,7 +107,8 @@ class DashboardTest(unittest.TestCase):
 
     def test_template_variables_become_filter_variables(self):
         w = widget([span_q("q", "service:web env:$env", "pc95", "@duration")], "q")
-        self.assertEqual(w["queries"][0]["promql"], 'histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", '
+        # dash0.spans.duration: a span search covers every span kind and attribute (.red is server spans only)
+        self.assertEqual(w["queries"][0]["promql"], 'histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", '
                                                    'service_name="web", $env}[$__interval])))')
 
     def test_untranslatable_span_query_is_a_placeholder(self):

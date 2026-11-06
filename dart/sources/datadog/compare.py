@@ -17,7 +17,7 @@ from ...core.assets import seconds
 from ...core.dash0 import Dash0
 from ...core.validate import needs_credentials
 from .client import Datadog
-from .monitors import _LOG_MON, _METRIC_MON, window
+from .monitors import _LOG_MON, _METRIC_MON, _SPAN_MON, _chain, window
 
 ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg", "percentile": "avg"}
 
@@ -28,8 +28,11 @@ def _dd_metric(dd, expr, tagg, win):
     secs = seconds(win)
     step = 60 if secs <= 86400 else 300
     method = ROLLUP[tagg]
-    q = re.sub(r"(\{[^}]*\}(?:\s*by\s*\{[^}]*\})?)((?:\.\w+\([^()]*\))*)",
-               lambda m: m.group(1) + re.sub(r"\.rollup\([^)]*\)", "", m.group(2)) + f".rollup({method}, {step})", expr)
+    if re.search(r"\.rollup\(", expr):
+        q = expr   # the monitor's own rollup defines the buckets its time aggregation runs over
+    else:
+        q = re.sub(r"(\{[^}]*\}(?:\s*by\s*\{[^}]*\})?)((?:\.\w+\([^()]*\))*)",
+                   lambda m: m.group(1) + m.group(2) + f".rollup({method}, {step})", expr)
     end = _aligned(60)   # the same moment the Dash0 rule is evaluated at, not a multiple of the window
     r = requests.get(dd.base + "/api/v1/query", headers=dd.h, timeout=60,
                      params={"from": end - secs, "to": end, "query": q})
@@ -75,6 +78,30 @@ def _dd_logs(dd, q):
     for b in r.json().get("data", {}).get("buckets", []):
         k = ",".join(str(v).lower() for _, v in sorted(b.get("by", {}).items()))
         out[k or "*"] = b["computes"]["c0"]
+    return out, end
+
+
+def _dd_spans(dd, q):
+    """A trace-analytics monitor's value per group, from Datadog's span analytics API, over the window
+    ending at the last complete minute (Datadog's @duration is in nanoseconds, as the Dash0 rule is)."""
+    m = _SPAN_MON.match(q)
+    rollup, by, win = _chain(m)
+    secs = seconds(win)
+    end = _aligned(60)
+    compute = {"aggregation": rollup[0], "type": "total", **({"metric": rollup[1]} if len(rollup) > 1 else {})}
+    body = {"data": {"type": "aggregate_request", "attributes": {
+        "compute": [compute], "group_by": [{"facet": g, "limit": 50} for g in by],
+        "filter": {"from": str((end - secs) * 1000), "to": str(end * 1000), "query": m.group("q").replace('\\"', '"')}}}}
+    r = requests.post(dd.base + "/api/v2/spans/analytics/aggregate", headers={**dd.h, "Content-Type": "application/json"},
+                      data=json.dumps(body), timeout=60)
+    r.raise_for_status()
+    out = {}
+    for bucket in r.json().get("data", []):
+        attrs = bucket.get("attributes") or {}
+        k = ",".join(str(v).lower() for _, v in sorted((attrs.get("by") or {}).items()))
+        value = (attrs.get("compute") or {}).get("c0")
+        if value is not None:
+            out[k or "*"] = float(value)
     return out, end
 
 
@@ -130,10 +157,13 @@ def compare(report_path):
         try:
             if m["type"] == "log alert":
                 ddv, at = _dd_logs(dd, q)
+            elif m["type"] == "trace-analytics alert":
+                ddv, at = _dd_spans(dd, q)
             else:
                 mm = _METRIC_MON.match(q)
                 if not mm:
-                    rows.append((m["name"], "(change/anomaly monitor: not spot-checked)", {}, {}))
+                    rows.append((m["name"], "(not spot-checked: compare reads metric monitors with one time "
+                                            "window, log monitors and trace-analytics monitors)", {}, {}))
                     continue
                 ddv, at = _dd_metric(dd, mm.group("expr"), mm.group("tagg"), window(mm.group("win")))
             d0v = _d0(d0, m["promql"], at)

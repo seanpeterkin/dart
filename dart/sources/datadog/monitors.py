@@ -2,7 +2,7 @@
 import re
 
 from ...core import assets
-from ...core.eventquery import build
+from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.promql import to_label, with_threshold
 from . import ddquery as dq, spans
 from .logs import logs_selector
@@ -206,7 +206,7 @@ class MonitorConverter:
         # a "below N" count must fire on silence: no spans is a count of 0, as in Datadog
         fill = m.group("cmp") in ("<", "<=") and eq.fn == "count" and not eq.group_by
         try:
-            built = build(eq, win, fill_zero=fill)
+            built = build(eq, win, fill_zero=fill, latency_metric=SPAN_DURATION_METRIC)
         except ValueError as e:
             raise dq.Untranslatable(str(e)) from None
         expr = built.expr

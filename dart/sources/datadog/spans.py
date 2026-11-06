@@ -1,7 +1,8 @@
 """
 Datadog span search (Trace Explorer syntax: `spans` dashboard queries, trace-analytics monitors) ->
-core.eventquery filters, so spans get the same Dash0 PromQL (`dash0.spans` counts, `dash0.spans.red`
-latency) every source uses.
+core.eventquery filters, so spans get the same Dash0 PromQL every source uses: `dash0.spans` counts and
+`dash0.spans.duration` latency (both cover every span kind and attribute, like a Datadog span search;
+`dash0.spans.red` holds server operations only).
 
 Fields map like APM tags (mapping.attr(..., "apm")): `service`, `env`, `resource_name`, `@http.status_code`
 and any `@attribute`. `status:error|ok` is the span status, `span.kind` the span kind, and
@@ -58,7 +59,7 @@ def with_variables(expr, variables):
     """Add `$var` matchers to every span selector of a built expression."""
     if not variables:
         return expr
-    return re.sub(r'\{(otel_metric_name="dash0\.spans(?:\.red)?"[^}]*)\}',
+    return re.sub(r'\{(otel_metric_name="dash0\.spans(?:\.\w+)?"[^}]*)\}',
                   lambda m: "{" + m.group(1) + ", " + ", ".join(variables) + "}", expr)
 
 

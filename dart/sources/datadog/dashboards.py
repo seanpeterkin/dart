@@ -2,7 +2,7 @@
 import re
 
 from ...core import assets
-from ...core.eventquery import build
+from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
 from ...core.promql import quote, to_label
 from . import ddquery as dq
@@ -238,7 +238,7 @@ class DashboardConverter:
             eq, notes = spans.event_query(compute.get("aggregation"), compute.get("metric"),
                                           spans.parse_span_search(search, self.mapping),
                                           spans.group_keys([g["facet"] for g in q.get("group_by") or []], self.mapping))
-            built = build(eq, "$__interval")
+            built = build(eq, "$__interval", latency_metric=SPAN_DURATION_METRIC)
         except (dq.Untranslatable, ValueError) as e:
             entry["status"] = "manual"
             if str(e) not in entry["notes"]:

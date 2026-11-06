@@ -8,7 +8,7 @@ spec:
     interval: 1m0s
     rules:
     - alert: High CPU on host
-      expr: 100 * avg_over_time((avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}))[5m:1m]) > $__threshold
+      expr: 100 * avg by (host_name) (avg_over_time({otel_metric_name="system.cpu.utilization", cpu_mode="user", deployment_environment_name="prod"}[5m])) > $__threshold
       for: 0s
       keep_firing_for: 0s
       annotations:

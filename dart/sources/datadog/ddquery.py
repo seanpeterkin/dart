@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_LATENCY_METRIC
+from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_DURATION_METRIC, SPAN_LATENCY_METRIC
 from ...core.promql import exists_matcher, matches_any_value, quote, wildcard_regex
 from .mapping import Mapping
 
@@ -654,7 +654,20 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
             e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[method]}({_rng(s, rollup_secs, ctx)})', sels)})"
             return PQ(_over_window(e, ctx, rollup_secs), groups)
         ctx.approx(f"`.rollup({', '.join(rollup)})` approximated")
-    return PQ(_over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx), groups)
+    return PQ(_gauge_over_window(sp, groups, sels, ctx), groups)
+
+
+# (time aggregation, space aggregation) pairs that commute: the time aggregation can run over every raw
+# sample of each series first, which is what Datadog averages; `avg_over_time((avg (x))[5m:1m])` only
+# sees one sample a minute (measured: a 10s gauge read 15.27 against Datadog's 16.39, raw samples 16.39).
+_COMMUTES = {("avg", "avg"), ("avg", "sum"), ("max", "max"), ("min", "min")}
+
+
+def _gauge_over_window(sp, groups, sels, ctx):
+    t = ctx.time_agg
+    if ctx.mode == "monitor" and (t, sp) in _COMMUTES:
+        return f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[t]}({_rng(s, ctx.window, ctx)})', sels)})"
+    return _over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx)
 
 
 def _over_window(e, ctx, step="1m"):
@@ -697,14 +710,35 @@ def _translate_host(mq, agg, mods, hm, ctx):
         e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[rollup[0]]}({_rng(s, rollup_secs, ctx)})', sels)})"
         e = _over_window(e, ctx, rollup_secs)
     else:
-        e = _over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx)
+        e = _gauge_over_window(sp, groups, sels, ctx)
     if scale:
         e = f"{scale} * {e}"
     return PQ(e, groups)
 
 
+# dash0.spans.red: SERVER spans, counted before Dash0's sampling rules, with a fixed label set. It answers
+# Datadog's trace.* metrics (also computed before sampling) when a query needs nothing else.
+RED_LABELS = {"service_name", "deployment_environment_name", "host_name", "service_version", "dash0_operation_name",
+              "dash0_operation_type", "otel_span_kind", "otel_span_status_code", "otel_metric_name"}
+_MATCHER_LABEL = re.compile(r'(?:^|[{,]\s*)(\w+)\s*(?:=~|!~|!=|=)')
+SAMPLING_NOTE = ("Datadog computes `trace.*` metrics from every span before sampling; this query reads "
+                 "sampled spans (Dash0's pre-sampling `dash0.spans.red` covers server operations with its "
+                 "fixed labels only), so values are lower or shifted when traces are sampled. Set "
+                 "`apm_unsampled: true` in the mapping file if every span reaches Dash0")
+
+
+def _red_compatible(sels, groups):
+    """Every label the query filters or groups on exists on dash0.spans.red ($variables are allowed)."""
+    used = {lab for sel in sels for lab in _MATCHER_LABEL.findall(sel)} | set(groups)
+    return used <= RED_LABELS
+
+
 def _translate_apm(mq, agg, mods, ctx):
-    """trace.<op>.hits / .errors / trace.<op> (latency distribution) -> SPAN_COUNT_METRIC / SPAN_LATENCY_METRIC"""
+    """trace.<op>.hits / .errors / trace.<op> (latency distribution) -> Dash0 span metrics.
+
+    SERVER operations whose filters and groups exist on dash0.spans.red are read from it: like Datadog's
+    trace metrics it is computed from every span before sampling. Anything else (client operations,
+    unmapped operations, other attributes) reads the sampled span metrics and says so."""
     m = re.match(r"^trace\.(.+?)(\.(hits|errors|duration|apdex|hits\.by_http_status|errors\.by_http_status))?$", mq.metric)
     op, suffix = m.group(1), (m.group(3) or "")
     operation = ctx.mapping.apm_operation(op)
@@ -716,33 +750,46 @@ def _translate_apm(mq, agg, mods, ctx):
     else:
         kind_filter, op_filters = operation
         extra = ([f'otel_span_kind="{kind_filter}"'] if kind_filter else []) + op_filters
-    if not ctx.mapping.apm_unsampled():
-        ctx.approx("Datadog computes `trace.*` metrics from every span before sampling; Dash0 measures the "
-                   "spans it receives, so counts are lower (and latency can shift) when traces are sampled "
-                   "before Dash0. Set `apm_unsampled: true` in the mapping file if every span reaches Dash0")
+    if suffix not in ("hits", "errors", "hits.by_http_status", "errors.by_http_status", "", "duration"):
+        raise Untranslatable(f"APM metric `{mq.metric}` ({suffix}) has no Dash0 equivalent")
+    if suffix.startswith("errors"):
+        extra.append('otel_span_status_code="ERROR"')
+    red = kind_filter == "SERVER" and _red_compatible(selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra), groups)
+    if red:
+        ctx.notes.append("read from `dash0.spans.red`, which Dash0 computes from every span it receives before "
+                         "its sampling rules, as Datadog computes `trace.*` metrics")
+    elif not ctx.mapping.apm_unsampled():
+        ctx.approx(SAMPLING_NOTE)
     w = ctx.window
     if suffix in ("hits", "errors", "hits.by_http_status", "errors.by_http_status"):
-        if suffix.startswith("errors"):
-            extra.append('otel_span_status_code="ERROR"')
-        sels = selectors(SPAN_COUNT_METRIC, mq, ctx, "apm", extra)
         fn = "rate" if "as_rate" in mods else "increase"
         sp = SPACE.get(agg, "sum")
-        return PQ(f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, w, ctx)})', sels)})", groups)
-    if suffix in ("", "duration"):
-        if suffix == "duration":
-            ctx.approx("`trace.*.duration` (total time) approximated as average span duration")
-            agg = "avg"
-        sels = selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra)
-        inner = f"sum{_by(groups)} ({_each(lambda s: f'rate({_rng(s, w, ctx)})', sels)})"
-        if agg.startswith("p"):
-            return PQ(f"histogram_quantile({float(agg[1:]) / 100:g}, {inner})", groups)
-        if agg == "avg":
-            return PQ(f"histogram_avg({inner})", groups)
-        if agg in ("max", "min"):
-            ctx.approx(f"`{agg}:` latency approximated with histogram_quantile")
-            return PQ(f"histogram_quantile({1 if agg == 'max' else 0}, {inner})", groups)
-        return PQ(f"histogram_count({inner})", groups)
-    raise Untranslatable(f"APM metric `{mq.metric}` ({suffix}) has no Dash0 equivalent")
+        if red:
+            sels = selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra)
+            count = lambda s, rng: f"histogram_count({fn}({_rng(s, rng, ctx)}))"   # noqa: E731
+        else:
+            sels = selectors(SPAN_COUNT_METRIC, mq, ctx, "apm", extra)
+            count = lambda s, rng: f"{fn}({_rng(s, rng, ctx)})"   # noqa: E731
+        if ctx.mode == "monitor" and (ctx.time_agg not in (None, "sum", "avg") or
+                                      (ctx.time_agg == "avg" and fn == "increase")):
+            # e.g. max(last_10m): sum:trace.x.hits{...}.as_count() -> max of per-minute counts
+            inner = f"{sp}{_by(groups)} ({_each(lambda s: count(s, '1m'), sels)})"
+            return PQ(f"{TIME_FN[ctx.time_agg]}(({inner})[{ctx.window}:1m])", groups)
+        return PQ(f"{sp}{_by(groups)} ({_each(lambda s: count(s, w), sels)})", groups)
+    if suffix == "duration":
+        ctx.approx("`trace.*.duration` (total time) approximated as average span duration")
+        agg = "avg"
+    # latency: dash0.spans.red only holds server operations; every other span kind is in dash0.spans.duration
+    sels = selectors(SPAN_LATENCY_METRIC if red else SPAN_DURATION_METRIC, mq, ctx, "apm", extra)
+    inner = f"sum{_by(groups)} ({_each(lambda s: f'rate({_rng(s, w, ctx)})', sels)})"
+    if agg.startswith("p"):
+        return PQ(f"histogram_quantile({float(agg[1:]) / 100:g}, {inner})", groups)
+    if agg == "avg":
+        return PQ(f"histogram_avg({inner})", groups)
+    if agg in ("max", "min"):
+        ctx.approx(f"`{agg}:` latency approximated with histogram_quantile")
+        return PQ(f"histogram_quantile({1 if agg == 'max' else 0}, {inner})", groups)
+    return PQ(f"histogram_count({inner})", groups)
 
 
 OFFSETS = {"hour_before": "1h", "day_before": "1d", "week_before": "1w", "month_before": "4w"}

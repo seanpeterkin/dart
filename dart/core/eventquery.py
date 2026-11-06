@@ -16,7 +16,8 @@ from .promql import quote, to_label, wildcard_regex
 SIGNALS = ("spans", "span_events", "logs")
 FNS = ("count", "rate", "avg", "sum", "quantile", "error_ratio")
 SPAN_COUNT_METRIC = "dash0.spans"         # equal to datadog ddquery._translate_apm hits/errors
-SPAN_LATENCY_METRIC = "dash0.spans.red"   # equal to datadog latency (not dash0.spans.duration)
+SPAN_LATENCY_METRIC = "dash0.spans.red"   # SERVER spans, before sampling, fixed labels (Datadog trace.* latency)
+SPAN_DURATION_METRIC = "dash0.spans.duration"   # every span kind, any attribute, after sampling
 SPAN_EVENT_METRIC = "dash0.span.events"
 LOG_METRIC = "dash0.logs"
 _COUNT_METRIC = {"spans": SPAN_COUNT_METRIC, "span_events": SPAN_EVENT_METRIC, "logs": LOG_METRIC}
@@ -108,8 +109,12 @@ def _validate(q):
         raise ValueError("error_ratio is only defined for spans")
 
 
-def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False) -> Built:
+def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False,
+          latency_metric: str = SPAN_LATENCY_METRIC) -> Built:
     """PromQL for `q` over `window` (e.g. "5m", "$__interval"), optionally shifted by `offset`.
+
+    Duration functions read `latency_metric`: dash0.spans.red (SERVER spans, its fixed labels, counted
+    before sampling) by default, or SPAN_DURATION_METRIC for queries over any span kind or attribute.
 
     Without events Dash0 has no series, where a source may show 0. `fill_zero=True` asks for that 0:
       * ungrouped count / rate: `((expr) or vector(0))`, wrapped whole because callers append
@@ -132,7 +137,7 @@ def build(q: EventQuery, window: str, offset: str = "", fill_zero: bool = False)
         return f"{_selector(metric, filters, q.signal)}[{window}]{shift}"
 
     if q.fn in _DURATION_FNS:
-        r = rng(SPAN_LATENCY_METRIC, q.filters)
+        r = rng(latency_metric, q.filters)
         if q.fn == "avg":
             return Built(f"histogram_avg(sum{by} (rate({r})))", groups, "seconds")
         if q.fn == "quantile":

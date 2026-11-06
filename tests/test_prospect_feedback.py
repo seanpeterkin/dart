@@ -82,6 +82,14 @@ class RollupWindowTest(unittest.TestCase):
         self.assertEqual(e["promql"], 'max_over_time((sum (increase({otel_metric_name="x.count"}[300s])))'
                                       '[1h:300s]) > $__threshold')
 
+    def test_gauge_window_uses_every_sample_when_aggregations_commute(self):
+        _, avg = convert("avg(last_5m):avg:x.gauge{*} by {host} > 1")
+        self.assertEqual(avg["promql"], 'avg by (host_name) (avg_over_time({otel_metric_name="x.gauge"}[5m])) > $__threshold')
+        _, mx = convert("max(last_5m):max:x.gauge{*} > 1")
+        self.assertEqual(mx["promql"], 'max (max_over_time({otel_metric_name="x.gauge"}[5m])) > $__threshold')
+        _, mixed = convert("max(last_5m):avg:x.gauge{*} > 1")   # max over time of an average does not commute
+        self.assertEqual(mixed["promql"], 'max_over_time((avg ({otel_metric_name="x.gauge"}))[5m:1m]) > $__threshold')
+
     def test_last_and_dashboards_are_unchanged(self):
         doc, e = convert("last(last_1h):avg:x.gauge{*}.rollup(max, 300) < 1")
         self.assertTrue(e["promql"].startswith("avg (max_over_time("))
@@ -98,8 +106,9 @@ class ScopeTest(unittest.TestCase):
         doc, e = convert("avg(last_5m):avg:x.gauge{$env AND ((service:a AND resource_name:x) OR "
                          "(service:b AND resource_name:y))} > 1")
         self.assertEqual(e["status"], "translated")
-        self.assertIn('({otel_metric_name="x.gauge", $env, service_name="a", resource_name=~"(?i)x"} or '
-                      '{otel_metric_name="x.gauge", $env, service_name="b", resource_name=~"(?i)y"})', e["promql"])
+        self.assertIn('(avg_over_time({otel_metric_name="x.gauge", $env, service_name="a", resource_name=~"(?i)x"}[5m]) or '
+                      'avg_over_time({otel_metric_name="x.gauge", $env, service_name="b", resource_name=~"(?i)y"}[5m]))',
+                      e["promql"])
 
     def test_cross_tag_or_counts_each_series_once(self):
         doc, e = convert("sum(last_5m):sum:x.count{service:w OR peer.service:w}.as_count() > 1")
@@ -184,10 +193,26 @@ apm_unsampled: true
         doc, e = convert("sum(last_5m):sum:trace.method.call.hits{service:a}.as_count() > 1")
         self.assertEqual(e["status"], "approximated")
         self.assertIn("`method.call` is not in the mapping's `apm_operations`", notes(e))
-        self.assertIn("before sampling", notes(e))
-        doc, e = convert("sum(last_5m):sum:trace.http.server.request.hits{service:a}.as_count() > 1")
-        self.assertEqual(e["status"], "approximated")
-        self.assertNotIn("apm_operations", notes(e))
+        self.assertIn("reads sampled spans", notes(e))
+        self.assertIn('{otel_metric_name="dash0.spans", service_name="a"}', e["promql"])
+
+    def test_server_operations_read_pre_sampling_red(self):
+        """Measured against a live org: Datadog 792 hits, dash0.spans.red 743, dash0.spans (10% sampled) 80."""
+        doc, e = convert("sum(last_5m):sum:trace.http.server.request.hits{service:a,env:prod} by {resource_name}.as_count() > 1")
+        self.assertEqual(e["status"], "translated")
+        self.assertEqual(e["promql"], 'sum by (dash0_operation_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", '
+                                      'otel_span_kind="SERVER", service_name="a", deployment_environment_name="prod"}[5m]))) > $__threshold')
+        doc, e = convert("max(last_10m):sum:trace.http.server.request.errors{service:a}.as_count() > 1")
+        self.assertTrue(e["promql"].startswith("max_over_time((sum (histogram_count(increase({"), e["promql"])
+        self.assertIn('otel_span_status_code="ERROR", service_name="a"}[1m]))))[10m:1m])', e["promql"])
+
+    def test_client_and_extra_labels_read_sampled_metrics(self):
+        _, client = convert("avg(last_5m):p95:trace.http.client.request{service:a} > 1")
+        self.assertIn('dash0.spans.duration", otel_span_kind="CLIENT"', client["promql"])   # .red has no client spans
+        self.assertEqual(client["status"], "approximated")
+        _, by_status = convert("sum(last_5m):sum:trace.http.server.request.hits.by_http_status{service:a} by {http.status_code}.as_count() > 1")
+        self.assertIn('dash0.spans", otel_span_kind="SERVER"', by_status["promql"])        # not a .red label
+        self.assertIn("reads sampled spans", notes(by_status))
 
 
 class DefaultZeroTest(unittest.TestCase):
