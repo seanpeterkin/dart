@@ -2,9 +2,11 @@
 import re
 
 from ...core import assets
+from ...core.eventquery import build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
 from ...core.promql import to_label
 from . import ddquery as dq
+from . import spans
 from .logs import logs_selector, logtable_filters
 
 DD_COLS = 12   # Datadog grid width
@@ -182,6 +184,12 @@ class DashboardConverter:
                         refs[q["name"]] = dq.parse(q["query"])
                     elif ds == "logs":
                         log_qs[q["name"]] = q
+                    elif ds == "spans":
+                        raw = self._span_query(q, entry)
+                        if raw is None:
+                            unsupported.add(q["name"])
+                        else:
+                            refs[q["name"]] = raw
                     else:
                         unsupported.add(q["name"])
                         entry["status"] = "manual"
@@ -217,6 +225,26 @@ class DashboardConverter:
         if fmt:
             spec["seriesNameFormat"] = fmt
         return {"kind": "TimeSeriesQuery", "spec": {"plugin": {"kind": "PrometheusTimeSeriesQuery", "spec": spec}}}
+
+    def _span_query(self, q, entry):
+        """A `spans` data-source query -> dq.Raw (formulas can use it like a metric query); None, with
+        the entry marked for review, when it has no Dash0 equivalent."""
+        search = (q.get("search") or {}).get("query", "")
+        compute = q.get("compute") or {}
+        try:
+            eq, notes = spans.event_query(compute.get("aggregation"), compute.get("metric"),
+                                          spans.parse_span_search(search, self.mapping),
+                                          spans.group_keys([g["facet"] for g in q.get("group_by") or []], self.mapping))
+            built = build(eq, "$__interval")
+        except (dq.Untranslatable, ValueError) as e:
+            entry["status"] = "manual"
+            if str(e) not in entry["notes"]:
+                entry["notes"].append(str(e))
+            return None
+        entry["notes"].extend(n for n in notes if n not in entry["notes"])
+        if entry["status"] == "translated":
+            entry["status"] = "approximated"
+        return dq.Raw(spans.with_variables(built.expr, spans.template_variables(search)), list(built.groups))
 
     def _log_count(self, q, entry):
         notes = []

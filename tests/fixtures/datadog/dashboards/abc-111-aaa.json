@@ -192,6 +192,40 @@
     {
       "id": 12,
       "definition": {"type": "split_graph", "title": "Split by host", "source_widget_definition": {"type": "timeseries"}}
+    },
+    {
+      "id": 13,
+      "definition": {
+        "type": "timeseries",
+        "title": "Span error rate by endpoint",
+        "requests": [
+          {
+            "queries": [
+              {"data_source": "spans", "name": "errors", "search": {"query": "service:checkout status:error env:$env"},
+               "compute": {"aggregation": "count"}, "group_by": [{"facet": "resource_name", "limit": 10}]},
+              {"data_source": "spans", "name": "hits", "search": {"query": "service:checkout env:$env"},
+               "compute": {"aggregation": "count"}, "group_by": [{"facet": "resource_name", "limit": 10}]}
+            ],
+            "formulas": [{"formula": "100 * errors / hits", "alias": "error %"}]
+          }
+        ]
+      }
+    },
+    {
+      "id": 14,
+      "definition": {
+        "type": "query_value",
+        "title": "Checkout p95 (spans)",
+        "requests": [
+          {
+            "queries": [
+              {"data_source": "spans", "name": "q", "search": {"query": "service:checkout @http.status_code:2*"},
+               "compute": {"aggregation": "pc95", "metric": "@duration"}}
+            ],
+            "formulas": [{"formula": "q"}]
+          }
+        ]
+      }
     }
   ]
 }

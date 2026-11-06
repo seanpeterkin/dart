@@ -2,9 +2,9 @@
 import re
 
 from ...core import assets
-from ...core.eventquery import SPAN_COUNT_METRIC
+from ...core.eventquery import build
 from ...core.promql import to_label, with_threshold
-from . import ddquery as dq
+from . import ddquery as dq, spans
 from .logs import logs_selector
 
 _METRIC_MON = re.compile(
@@ -15,8 +15,10 @@ _CHANGE_MON = re.compile(
     r"(?P<expr>.+?)\s*(?P<cmp>>=|<=|>|<|==|!=)\s*(?P<thr>-?[\d.eE+]+)\s*$", re.S)
 _LOG_MON = re.compile(
     r'^\s*logs\("(?P<q>(?:[^"\\]|\\.)*)"\)(?P<chain>(?:\.\w+\([^)]*\))*)\s*(?P<cmp>>=|<=|>|<|==|!=)\s*(?P<thr>-?[\d.eE+]+)\s*$', re.S)
+_SPAN_MON = re.compile(
+    r'^\s*trace-analytics\("(?P<q>(?:[^"\\]|\\.)*)"\)(?P<chain>(?:\.\w+\([^)]*\))*)\s*(?P<cmp>>=|<=|>|<|==|!=)\s*(?P<thr>-?[\d.eE+]+)\s*$', re.S)
 _HANDLE = re.compile(r"(?<![\w.])@((?:slack|pagerduty|opsgenie|webhook|teams|microsoft)-[\w\-]+|[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+)")
-SUPPORTED_TYPES = {"metric alert", "query alert", "log alert"}
+SUPPORTED_TYPES = {"metric alert", "query alert", "log alert", "trace-analytics alert"}
 
 
 def window(w):
@@ -52,8 +54,9 @@ def plain_name(name):
     return re.sub(r"\s+", " ", text).strip() or "untitled"
 
 
-def convert_message(msg, mapping, warning=None):
-    """DD monitor template -> Prometheus alert template."""
+def convert_message(msg, mapping, warning=None, kind="otel"):
+    """DD monitor template -> Prometheus alert template. `kind` "apm" names tags as span labels
+    (`{{resource_name.name}}` -> dash0_operation_name) for span and trace.* monitors."""
     text = _HANDLE.sub("", msg or "")
     text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", text)       # {{#is_alert}} {{/is_warning}} ...
     text = re.sub(r"\{\{\s*value\s*\}\}", '{{ $value | printf "%.2f" }}', text)
@@ -63,7 +66,7 @@ def convert_message(msg, mapping, warning=None):
     def tag(m):
         key = m.group(1)
         key = re.sub(r"^log\.attributes\.", "", key)
-        return "{{ $labels." + to_label(mapping.attr(key)) + " }}"
+        return "{{ $labels." + to_label(mapping.attr(key, kind)) + " }}"
     text = re.sub(r"\{\{\s*([\w.\-]+?)\.name\s*\}\}", tag, text)
     text = re.sub(r"\{\{\s*(log\.attributes\.[\w.\-]+)\s*\}\}", tag, text)
     return re.sub(r"[ \t]+", " ", text).strip()
@@ -124,6 +127,8 @@ class MonitorConverter:
                 if entry["status"] == "translated":   # the alert no longer behaves the same (#32)
                     entry["status"] = "approximated"
 
+        kind = "apm" if mon.get("type") == "trace-analytics alert" or re.search(r"\btrace\.", mon.get("query") or "") \
+            else "otel"
         labels = {}
         for t in mon.get("tags") or []:
             if ":" in t:
@@ -131,9 +136,9 @@ class MonitorConverter:
                 labels[to_label(k)] = v
         doc, adjustments = assets.check_rule(
             self.source, name, plain_name(name), entry["promql"],
-            summary=convert_message(name, self.mapping) or plain_name(name),
-            description=(convert_message(mon.get("message"), self.mapping, warn)
-                         or convert_message(name, self.mapping) or plain_name(name)),
+            summary=convert_message(name, self.mapping, kind=kind) or plain_name(name),
+            description=(convert_message(mon.get("message"), self.mapping, warn, kind=kind)
+                         or convert_message(name, self.mapping, kind=kind) or plain_name(name)),
             critical=assets.number(crit), degraded=assets.number(warn) if warn is not None else None,
             labels=labels, source_id=mon.get("id", ""),
             review_notes=list(entry["notes"]) if status == "manual" else None)
@@ -144,6 +149,8 @@ class MonitorConverter:
         q = mon.get("query", "")
         if mon["type"] == "log alert":
             return self._log_expr(q)
+        if mon["type"] == "trace-analytics alert":
+            return self._span_expr(q)
         m = _CHANGE_MON.match(q)
         if m:
             w = window(m.group("win"))
@@ -187,6 +194,37 @@ class MonitorConverter:
         return f"sum{by} (increase({sel}[{win}]))", m.group("cmp"), notes, status
 
 
+    def _span_expr(self, q):
+        """trace-analytics("search").rollup("count"|"avg","@duration"|"pc95","@duration").by(...).last("5m")"""
+        m = _SPAN_MON.match(q)
+        if not m:
+            raise dq.TranslationError("unrecognised trace-analytics monitor query")
+        rollup, by, win = _chain(m)
+        eq, notes = spans.event_query(rollup[0], rollup[1] if len(rollup) > 1 else None,
+                                      spans.parse_span_search(m.group("q").replace('\\"', '"'), self.mapping),
+                                      spans.group_keys(by, self.mapping))
+        # a "below N" count must fire on silence: no spans is a count of 0, as in Datadog
+        fill = m.group("cmp") in ("<", "<=") and eq.fn == "count" and not eq.group_by
+        try:
+            built = build(eq, win, fill_zero=fill)
+        except ValueError as e:
+            raise dq.Untranslatable(str(e)) from None
+        expr = built.expr
+        if built.unit == "seconds":   # Datadog's @duration (and so the threshold) is in nanoseconds
+            expr = f"1e9 * {expr}"
+            notes.append("span duration in nanoseconds, as Datadog's threshold")
+        return expr, m.group("cmp"), notes, "approximated"
+
+def _chain(m):
+    """`.rollup("count").by("a","b").last("5m")` -> {"rollup": [...], "by": [...], "last": "5m"}"""
+    chain = {k: [a.strip().strip('"') for a in v.split(",") if a.strip().strip('"')]
+             for k, v in re.findall(r'\.(\w+)\(([^)]*)\)', m.group("chain"))}
+    win = (chain.get("last") or ["5m"])[0]
+    if not re.fullmatch(r"\d+[smhdw]", win):
+        raise dq.TranslationError(f"monitor window `{win}` is not a duration")
+    return chain.get("rollup") or ["count"], chain.get("by") or [], win
+
+
 def _unsupported_reason(t):
     return {
         "composite": "composite monitors combine other monitors; recreate as one PromQL expression with `and`/`or`",
@@ -197,5 +235,4 @@ def _unsupported_reason(t):
         "event-v2 alert": "Datadog events: send them as OTel logs and alert on dash0.logs",
         "process alert": "process checks: use hostmetrics process scraper metrics",
         "rum alert": "RUM monitors need the Dash0 Web SDK data",
-        "trace-analytics alert": f"span-based monitor: rewrite on {SPAN_COUNT_METRIC}",
     }.get(t, f"monitor type `{t}` is not supported by the converter")

@@ -100,6 +100,18 @@ spec:
         y: 40
         width: 12
         height: 8
+      - content:
+          $ref: '#/spec/panels/span-error-rate-by-endpoint'
+        x: 12
+        y: 40
+        width: 12
+        height: 8
+      - content:
+          $ref: '#/spec/panels/checkout-p95-spans'
+        x: 0
+        y: 48
+        width: 8
+        height: 5
   - kind: Grid
     spec:
       items:
@@ -398,3 +410,46 @@ spec:
           kind: Markdown
           spec:
             text: '**Datadog `split_graph` widget not migrated.**'
+    span-error-rate-by-endpoint:
+      kind: Panel
+      spec:
+        display:
+          name: Span error rate by endpoint
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: table
+              position: bottom
+              values:
+              - mean
+              - max
+              - last
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: ((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))
+                seriesNameFormat: error %
+    checkout-p95-spans:
+      kind: Panel
+      spec:
+        display:
+          name: Checkout p95 (spans)
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: mean
+            format:
+              unit: decimal
+              decimalPlaces: 2
+              shortValues: true
+        queries:
+        - kind: TimeSeriesQuery
+          spec:
+            plugin:
+              kind: PrometheusTimeSeriesQuery
+              spec:
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", http_response_status_code=~"2.*"}[$__interval])))

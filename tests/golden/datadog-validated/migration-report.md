@@ -3,13 +3,13 @@
 | | Total | ✅ Translated | 🟡 Approximated | 🔴 Needs review |
 |---|---|---|---|---|
 | Dashboards | 2 | | | |
-| Widgets | 21 | 7 | 6 | 8 |
-| Alerts | 10 | 3 | 2 | 5 |
+| Widgets | 23 | 7 | 8 | 8 |
+| Alerts | 12 | 3 | 4 | 5 |
 | Synthetic tests | 10 | 4 | 1 | 4 |
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
 
-**Validated against Dash0:** 8 queries return data, 4 parse but return no data yet, 6 rejected.
+**Validated against Dash0:** 9 queries return data, 5 parse but return no data yet, 8 rejected.
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
@@ -79,6 +79,18 @@ Would route to: `@pagerduty-checkout-oncall` (no Dash0 rule created)
 Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("$__range") > 5`  
 - query not parseable: log monitor window `$__range` is not a duration
 
+### 🟡 Checkout span errors by endpoint
+Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod status:error").rollup("count").by("resource_name").last("5m") > 20`  
+Dash0: `sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", deployment_environment_name="prod", otel_span_status_code="ERROR"}[5m])) > $__threshold` · ∅ no data yet  
+Channels: `@slack-ops-alerts`
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+
+### 🟡 Checkout span latency
+Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod").rollup("avg", "@duration").last("10m") > 1500000000`  
+Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` · ✔ returns data
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+- span duration in nanoseconds, as Datadog's threshold
+
 ## Synthetic tests → synthetic checks
 
 | Test | Datadog type | Status | Dash0 schedule | Test run in Dash0 | Notes |
@@ -113,6 +125,8 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 | Checkout errors | timeseries | 🔴  | query not parseable: cannot parse at '* 2' |
 | RUM page views | timeseries | 🔴  | `rum` data source not supported |
 | Split by host | split_graph | 🔴  | widget type `split_graph` is not supported by the converter |
+| Span error rate by endpoint | timeseries | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
+| Checkout p95 (spans) | query_value | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
 
 <details><summary>Query translations</summary>
 
@@ -143,6 +157,12 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 - **Checkout errors**  
   Datadog: `logs: service:checkout (status:error OR status:warn) @http.status_code:5* "timeout"`  
   Dash0: `LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]`
+- **Span error rate by endpoint**  
+  Datadog: `100 * errors / hits  where errors = service:checkout status:error env:$env; hits = service:checkout env:$env`  
+  Dash0: `((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))`
+- **Checkout p95 (spans)**  
+  Datadog: `q  where q = service:checkout @http.status_code:2*`  
+  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name="checkout", http_response_status_code=~"2.*"}[$__interval])))`
 
 </details>
 

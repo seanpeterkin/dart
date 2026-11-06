@@ -68,6 +68,13 @@ class Neg:
 
 
 @dataclass
+class Raw:
+    """An already translated PromQL operand (a span or log query that a formula refers to)."""
+    expr: str
+    groups: List[str]
+
+
+@dataclass
 class Call:
     name: str
     args: list
@@ -751,6 +758,8 @@ def translate(node, ctx: Ctx) -> PQ:
         return translate_mq(node, ctx)
     if isinstance(node, Num):
         return PQ(node.value, [], scalar=True)
+    if isinstance(node, Raw):
+        return PQ(node.expr, list(node.groups))
     if isinstance(node, Ref):
         if node.name not in ctx.refs:
             raise TranslationError(f"unknown query reference `{node.name}`")
