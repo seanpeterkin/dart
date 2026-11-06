@@ -149,7 +149,9 @@ log_fields:
                          mtype="log alert")
         self.assertIn('k8s_cluster_name="as-ue2-prod"', e["promql"])
         doc, e = convert("avg(last_5m):avg:x.gauge{env IN (production, staging)} > 1", m)
-        self.assertIn('k8s_cluster_name=~"as-ue2-prod|staging"', e["promql"])
+        self.assertIn('k8s_cluster_name=~"(?i)(?:as-ue2-prod|staging)"', e["promql"])   # `staging` is unmapped
+        doc, e = convert("avg(last_5m):avg:x.gauge{env IN (production)} > 1", m)
+        self.assertIn('k8s_cluster_name=~"as-ue2-prod"', e["promql"])                    # mapped: exact
 
     def test_dashboard_variable_default(self):
         doc, _ = DashboardConverter(mapping(self.M), TYPES, SOURCE.info).convert(

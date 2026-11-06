@@ -250,7 +250,7 @@ class TranslatorUnitTest(unittest.TestCase):
             "!team:(* OR web)": ['team=""'], "resource_name:*": ['resource_name!=""'],
             # a wildcard with any literal still needs the regex, and plain values stay as they were
             "team:pay*": ['team=~"(?i)pay.*"'], "!team:*pay*": ['team!~"(?i).*pay.*"'],
-            "team:?": ['team=~"."'], "team IN (web, api)": ['team=~"web|api"'],
+            "team:?": ['team=~"."'], "team IN (web, api)": ['team=~"(?i)(?:web|api)"'],
             "team:web": ['team=~"(?i)web"'], "host:canary-1": ['host_name="canary-1"'],
         }
         for term, want in cases.items():

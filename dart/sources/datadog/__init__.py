@@ -19,7 +19,7 @@ import tempfile
 
 from ...core import bundle as core_bundle
 from ...core.bundle import EXPORT_FILE, EXPORT_VERSION
-from ...core.model import Asset, ConvertResult, SourceInfo
+from ...core.model import Asset, ConvertResult, SourceError, SourceInfo
 from ...core.report import JSON_NAME
 from ..base import Source
 
@@ -34,11 +34,30 @@ VOLATILE = frozenset({"created", "created_at", "matching_downtimes", "modified",
 GITIGNORE = "# Raw Datadog definitions, secrets included (synthetic test headers, passwords). Never commit.\n*\n"
 
 
-def _load_json(path, default=None):
+def _load_json(path, default=None, kind=None):
+    """A bundle file's JSON; a broken or wrongly shaped one is the user's to fix (re-export), not a
+    traceback. `kind` (dict / list) is the shape the file must have."""
     if default is not None and not os.path.exists(path):
         return default
-    with open(path) as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError) as e:
+        raise SourceError(f"{path} is not readable JSON ({e}); run `dart export datadog` again") from None
+    if kind is not None and not isinstance(doc, kind):
+        raise SourceError(f"{path} should hold a JSON {'object' if kind is dict else 'list'}; run `dart export "
+                          "datadog` again")
+    return doc
+
+
+def _json_files(path):
+    """The exported *.json files of a bundle directory (`.DS_Store`, notes and the like are ignored)."""
+    return sorted(f for f in os.listdir(path) if f.endswith(".json") and not f.startswith(".")) \
+        if os.path.isdir(path) else []
+
+
+def _text(v, fallback):
+    return v if isinstance(v, str) and v.strip() else fallback
 
 
 def _strip(doc):
@@ -253,16 +272,22 @@ class DatadogSource(Source):
 
         ddir = os.path.join(bundle, "dashboards")
         dconv = DashboardConverter(mapping, types, self.info)
-        for fn in sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []:
-            dd = _load_json(os.path.join(ddir, fn))
-            doc, widgets = dconv.convert(dd)
-            result.dashboards.append(Asset(name=dd["title"], source_id=str(dd.get("id", "")), doc=doc,
-                                           report={"name": dd["title"], "id": dd.get("id"), "widgets": widgets,
+        for fn in _json_files(ddir):
+            dd = _load_json(os.path.join(ddir, fn), kind=dict)
+            title = _text(dd.get("title"), f"Datadog dashboard {dd.get('id', fn[:-5])}")
+            doc, widgets = dconv.convert({**dd, "title": title})
+            result.dashboards.append(Asset(name=title, source_id=str(dd.get("id", "")), doc=doc,
+                                           report={"name": title, "id": dd.get("id"), "widgets": widgets,
                                                    "variables": dict(dconv.variable_matchers)}))
 
         mconv = MonitorConverter(mapping, types, self.info)
         # by id, so a re-export that lists monitors in another order converts identically (#34)
-        for mon in sorted(_load_json(os.path.join(bundle, "monitors.json"), []), key=_monitor_order):
+        monitors = _load_json(os.path.join(bundle, "monitors.json"), [], kind=list)
+        if not all(isinstance(m, dict) for m in monitors):
+            raise SourceError(f"{os.path.join(bundle, 'monitors.json')} should list monitor objects; run "
+                              "`dart export datadog` again")
+        for mon in sorted(monitors, key=_monitor_order):
+            mon = {**mon, "name": _text(mon.get("name"), f"Datadog monitor {mon.get('id')}")}
             if mon.get("type") == "synthetics alert":
                 # Datadog creates one of these per synthetic test; the test itself is migrated
                 result.messages.append(f"monitor `{mon['name']}` belongs to a synthetic test and is migrated with it")
@@ -273,8 +298,9 @@ class DatadogSource(Source):
 
         sconv = SyntheticsConverter(self.info)
         sdir = os.path.join(bundle, "synthetics")
-        for fn in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
-            test = _load_json(os.path.join(sdir, fn))
+        for fn in _json_files(sdir):
+            test = _load_json(os.path.join(sdir, fn), kind=dict)
+            test = {**test, "name": _text(test.get("name"), f"Datadog synthetic test {test.get('public_id', fn[:-5])}")}
             doc, entry = sconv.convert(test)
             result.synthetic_checks.append(Asset(
                 name=test["name"], source_id=str(test.get("public_id", "")), doc=doc, report=entry,

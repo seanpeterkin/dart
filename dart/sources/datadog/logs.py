@@ -69,12 +69,13 @@ def _term(t, mapping, notes):
     return (key, "is_not" if neg else "is", vals)
 
 
-class _Parser:
-    """Datadog log search -> syntax tree. expr := and (OR and)* ; and := unary (AND? unary)* ;
-    unary := NOT unary | ( expr ) | term. Juxtaposition is AND."""
+class BoolParser:
+    """Datadog search (logs, spans) -> syntax tree. expr := and (OR and)* ; and := unary (AND? unary)* ;
+    unary := NOT unary | ( expr ) | term. Juxtaposition is AND. `term_fn(token)` returns the terms one
+    token stands for (ANDed), or None for a token that filters nothing."""
 
-    def __init__(self, toks, mapping, notes):
-        self.toks, self.i, self.mapping, self.notes = toks, 0, mapping, notes
+    def __init__(self, toks, term_fn):
+        self.toks, self.i, self.term_fn = toks, 0, term_fn
 
     def peek(self):
         return self.toks[self.i] if self.i < len(self.toks) else None
@@ -107,8 +108,8 @@ class _Parser:
             return node
         if t == ")":
             return ("and", [])
-        term = _term(t, self.mapping, self.notes)
-        return ("term", term) if term else ("and", [])
+        terms = self.term_fn(t)
+        return ("terms", terms) if terms else ("and", [])
 
 
 def _flip(term):
@@ -116,24 +117,27 @@ def _flip(term):
     return (key, "is" if op == "is_not" else "is_not", vals)
 
 
-def _dnf(node):
+def dnf(node, flip, error=None):
+    """Syntax tree -> OR of conjunctions, NOT pushed onto the terms with `flip` (De Morgan). More than
+    MAX_ALTERNATIVES raises `error` (never a truncated, wider filter)."""
+    error = error or Untranslatable
     kind, val = node
-    if kind == "term":
-        return [[val]]
+    if kind == "terms":
+        return [list(val)]
     if kind == "or":
-        return [c for n in val for c in _dnf(n)]
+        return [c for n in val for c in dnf(n, flip, error)]
     if kind == "and":
         out = [[]]
         for n in val:
-            out = [a + b for a in out for b in _dnf(n)]
+            out = [a + b for a in out for b in dnf(n, flip, error)]
             if len(out) > MAX_ALTERNATIVES:
-                raise Untranslatable(f"log search expands to more than {MAX_ALTERNATIVES} alternatives")
+                raise error(f"search expands to more than {MAX_ALTERNATIVES} alternatives")
         return out
-    out = [[]]   # not: De Morgan
-    for conj in _dnf(val):
-        out = [a + [_flip(t)] for a in out for t in conj] if conj else []
+    out = [[]]   # not
+    for conj in dnf(val, flip, error):
+        out = [a + [flip(t)] for a in out for t in conj] if conj else []
         if len(out) > MAX_ALTERNATIVES:
-            raise Untranslatable(f"log search expands to more than {MAX_ALTERNATIVES} alternatives")
+            raise error(f"search expands to more than {MAX_ALTERNATIVES} alternatives")
     return out
 
 
@@ -173,7 +177,8 @@ def parse_alternatives(q, mapping, ctx_notes):
         ctx_notes.append("OR mixed with AND without parentheses is read as `a OR (b AND c)`; add parentheses "
                          "in Datadog if the search means something else")
     conjs = []
-    for c in _dnf(_Parser(toks, mapping, ctx_notes).expr()):
+    tree = BoolParser(toks, lambda t: [term] if (term := _term(t, mapping, ctx_notes)) else None).expr()
+    for c in dnf(tree, _flip):
         if c not in conjs:
             conjs.append(c)
     return _merge(conjs) or [[]]
@@ -190,9 +195,23 @@ def parse_search(q, mapping, ctx_notes):
 _TV = re.compile(r"(?:@?[\w.\-]+:)?\$(\w+)(?:\.value)?")
 
 
+_NEG_TV = re.compile(r"(?:^|[\s(])(?:-|NOT\s+)(?:@?[\w.\-]+:)?\$\w+")
+_OR_TV = re.compile(r"\bOR\s+(?:@?[\w.\-]+:)?\$\w+|(?:@?[\w.\-]+:)?\$\w+(?:\.value)?\s+OR\b")
+
+
+def check_variables(q, error):
+    """Template variables become Dash0 filter variables on every selector: one under NOT or inside an OR
+    would be applied as a plain AND, so those searches raise `error`."""
+    if _NEG_TV.search(q or ""):
+        raise error("a negated template variable has no Dash0 equivalent (filter variables cannot be negated)")
+    if _OR_TV.search(q or ""):
+        raise error("an OR with a template variable has no single Dash0 filter")
+
+
 def logs_selectors(q, mapping, notes, extra=None):
     """Datadog log search -> `dash0.logs` selectors, one per alternative (a union when the search ORs
     different fields). `$var` template variables become Dash0 filter variables."""
+    check_variables(q, Untranslatable)
     tvs = [f"${m}" for m in _TV.findall(q or "")]
     return [core_logs.logs_selector(terms, tvs + list(extra or []))
             for terms in parse_alternatives(_TV.sub(" ", q or ""), mapping, notes)]

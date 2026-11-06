@@ -125,7 +125,7 @@ class SyntheticsConverter:
         name = test.get("name", "untitled")
         ttype, sub = test.get("type"), test.get("subtype", "http")
         url, secret_url = redact_url((test.get("config") or {}).get("request", {}).get("url"))
-        entry = {"name": name, "id": test.get("public_id"), "type": f"{ttype}/{sub}" if ttype == "api" else ttype,
+        entry = {"name": name, "id": test.get("public_id"), "type": f"{ttype}/{sub}" if ttype == "api" else str(ttype or "unknown"),
                  "status": "translated", "notes": [], "channels": parse_handles(test.get("message")), "url": url}
         if ttype == "browser":
             entry["status"] = "skipped"

@@ -1,12 +1,24 @@
 """Findings of the deep review (adversarial review, gap audit and a live Datadog + Dash0 run), each pinned."""
+import argparse
+import contextlib
+import io
+import json
+import os
+import shutil
+import tempfile
 import unittest
 from unittest import mock
 
 from dart.core import validate
-from dart.sources.datadog import compare, ddquery as dq, spans
+from dart.core.model import SourceError
+from dart.sources.datadog import SOURCE, compare, ddquery as dq, spans
+from dart.sources.datadog.dashboards import DashboardConverter
+from dart.sources.datadog.monitors import parse_handles
 
 from test_prospect_feedback import convert, mapping, notes
 from test_span_queries import span_q, widget
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "datadog")
 
 
 def log_alert(q):
@@ -164,6 +176,102 @@ class ValidateCompareTest(unittest.TestCase):
         m = mapping("tags:\n  env: {attribute: k8s.cluster.name, values: {production: as-ue2-prod}}\n")
         maps = {"env": m.tag("env")[1], "host": m.tag("host")[1]}
         self.assertEqual(compare._key("", ["host", "env"], ["host:zz", "env:production"], maps), "as-ue2-prod,zz")
+
+
+class DegenerateInputTest(unittest.TestCase):
+    """Fuzzed monitor queries: each one either translates faithfully or is refused, never a crash or a wrong rule."""
+
+    def status(self, q, mtype="query alert"):
+        return convert(q, mtype=mtype)[1]
+
+    def test_refused_not_crashed(self):
+        for q in ("avg(last_5m):avg:x.gauge{*}.rollup(max, 0) > 1", "avg(last_0m):avg:x.gauge{*} > 1",
+                  "avg(last_5m):abs(100) > 1", "avg(last_5m):avg:x.gauge{$env-} > 1",
+                  "avg(last_5m):avg:x.gauge{*} by {1_000host} > 1", "avg(last_5m):avg:x.gauge{*} * 1e309 > 1",
+                  "avg(last_5m):top(avg:x.gauge{*}, 5, 'mean) > 1",
+                  "avg(last_5m):" + "(" * 300 + "avg:x.gauge{*}" + ")" * 300 + " > 1"):
+            with self.subTest(q=q[:60]):
+                self.assertEqual(self.status(q)["status"], "manual")
+
+    def test_span_and_log_or_with_parentheses_and_variables(self):
+        e = self.status('trace-analytics("service:a OR (service:b env:prod)").rollup("count").last("5m") > 1',
+                        "trace-analytics alert")
+        self.assertEqual(e["status"], "manual")
+        e = log_alert('logs("service:checkout OR env:$env").index("*").rollup("count").last("5m") > 1')
+        self.assertEqual(e["status"], "manual")
+        e = log_alert('logs("service:a OR (service:b env:prod)").index("*").rollup("count").last("5m") > 1')
+        self.assertIn('service_name="a"}[5m]) or increase({otel_metric_name="dash0.logs", service_name="b", '
+                      'deployment_environment_name="prod"}', e["promql"])
+
+    def test_in_lists_stay_case_insensitive(self):
+        e = self.status("avg(last_5m):avg:x.gauge{kube_namespace NOT IN (payments)} > 1")
+        self.assertIn('k8s_namespace_name!~"(?i)payments"', e["promql"])
+
+    def test_count_is_not_scaled_and_zero_timeshift_is_no_offset(self):
+        e = self.status("avg(last_5m):count:system.cpu.user{*} > 1")
+        self.assertIn("count (", e["promql"])
+        self.assertNotIn("100 *", e["promql"])
+        e = self.status("avg(last_5m):timeshift(avg:x.gauge{*}, 0) > 1")
+        self.assertNotIn("offset", e["promql"])
+
+    def test_union_with_a_variable_keeps_both_sides(self):
+        e = self.status("avg(last_5m):avg:x.gauge{env:$env OR env:prod} > 1")
+        self.assertIn('$env}[5m]) or avg_over_time({otel_metric_name="x.gauge", deployment_environment_name="prod"}',
+                      e["promql"])
+
+    def test_handles_and_messages_of_any_type(self):
+        self.assertEqual(parse_handles(5), [])
+        self.assertEqual(parse_handles(None), [])
+        doc, e = convert("avg(last_5m):avg:x.gauge{*} > 1", message=5)
+        self.assertNotEqual(e["status"], "manual")
+
+    def test_malformed_dashboards_convert(self):
+        for dd in ({"id": "d", "title": 5, "widgets": []},
+                   {"id": "d", "title": "T", "template_variables": [{"prefix": "env"}], "widgets": []},
+                   {"id": "d", "title": "T", "widgets": [{"definition": None}, "junk"]},
+                   {"id": "d", "title": "T", "layout_type": "free",
+                    "widgets": [{"definition": {"type": "note"}, "layout": {"x": "1.5"}}]},
+                   {"id": "d", "title": "T", "widgets": 7}):
+            with self.subTest(dd=dd):
+                doc, _ = DashboardConverter(mapping(), {}, SOURCE.info).convert(dd)
+                self.assertEqual(doc["kind"], "PersesDashboard")
+
+
+class BundleTest(unittest.TestCase):
+    def setUp(self):
+        self.b = os.path.join(tempfile.mkdtemp(), "bundle")
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.b), ignore_errors=True)
+        shutil.copytree(FIXTURES, self.b)
+
+    def run_convert(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return SOURCE.convert(argparse.Namespace(mapping=None), self.b)
+
+    def test_stray_files_and_missing_names(self):
+        with open(os.path.join(self.b, "dashboards", ".DS_Store"), "wb") as f:
+            f.write(b"\x00\x01binary")
+        with open(os.path.join(self.b, "synthetics", "README.txt"), "w") as f:
+            f.write("notes")
+        path = os.path.join(self.b, "monitors.json")
+        with open(path) as f:
+            mons = json.load(f)
+        del mons[0]["name"]
+        mons[1]["message"] = 5
+        with open(path, "w") as f:
+            json.dump(mons, f)
+        result = self.run_convert()
+        self.assertIn(f"Datadog monitor {mons[0]['id']}", [a.name for a in result.check_rules])
+
+    def test_broken_json_is_a_source_error(self):
+        with open(os.path.join(self.b, "synthetics", "x.json"), "w") as f:
+            f.write("{bad")
+        with self.assertRaisesRegex(SourceError, "x.json is not readable JSON"):
+            self.run_convert()
+        os.remove(os.path.join(self.b, "synthetics", "x.json"))
+        with open(os.path.join(self.b, "monitors.json"), "w") as f:
+            json.dump({"not": "a list"}, f)
+        with self.assertRaisesRegex(SourceError, "should hold a JSON list"):
+            self.run_convert()
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ how Dash0 stores everything it ingests over OTLP, with Datadog tag names mapped
 back to the OTel attribute names they came from.
 """
 import fnmatch
+import math
 import re
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -417,6 +418,8 @@ class Parser:
         m = re.compile(r"\d+(\.\d+)?([eE][-+]?\d+)?").match(self.s, self.i)
         if m:
             self.i = m.end()
+            if not math.isfinite(float(m.group(0))):
+                raise TranslationError(f"number {m.group(0)} is out of range")
             return Num(m.group(0))
         m = re.compile(r"[A-Za-z_]\w*").match(self.s, self.i)
         if m:
@@ -458,7 +461,15 @@ class Parser:
 
 
 def parse(text):
-    return Parser(text.strip()).parse()
+    """Datadog query text -> syntax tree; anything malformed is a TranslationError (needs review)."""
+    if not isinstance(text, str):
+        raise TranslationError(f"query is {type(text).__name__}, not text")
+    try:
+        return Parser(text.strip()).parse()
+    except TranslationError:
+        raise
+    except (ValueError, IndexError, AttributeError, KeyError, RecursionError, OverflowError) as e:
+        raise TranslationError(f"cannot parse query ({type(e).__name__}: {e})") from None
 
 
 # ---------------------------------------------------------------------------
@@ -519,12 +530,17 @@ def translate_filter(f, ctx, metric_kind="otel"):
     m = re.match(r"^([\w.\-/@]+)\s+(NOT\s+)?IN\s*\((.*)\)$", f, re.I)
     if m:
         key, val_map = ctx.mapping.tag(m.group(1), metric_kind, ctx.metric)
-        raw = [val_map(v.strip().strip("'\"")) for v in m.group(3).split(",")]
+        given = [v.strip().strip("'\"") for v in m.group(3).split(",")]
+        raw = [val_map(v) for v in given]
         n = neg ^ bool(m.group(2))
         if any(matches_any_value(v) for v in raw):
             return [exists_matcher(key, n)]
         vals = [_wild(v) for v in raw]
-        return [f'{key}{"!~" if n else "=~"}{_q("|".join(vals))}']
+        rx = "|".join(vals)
+        # Datadog lowercases tag values; a value the mapping translated is the exact OTel value
+        if any(ctx.mapping.case_insensitive(key, v) for o, v in zip(given, raw, strict=True) if v == o):
+            rx = "(?i)" + (rx if len(vals) == 1 else f"(?:{rx})")
+        return [f'{key}{"!~" if n else "=~"}{_q(rx)}']
     m = re.match(r"^\(?\s*([\w.\-/@]+):(.+?)\)?$", f)
     if not m:
         # bare tag (DD allows `{production}`): label must exist
@@ -568,10 +584,16 @@ def translate_filter(f, ctx, metric_kind="otel"):
 def selector(name, filters, ctx, metric_kind="otel", extra=None):
     parts = [f'otel_metric_name={_q(name)}'] + list(extra or [])
     for f in filters:
-        if re.match(r"^\$\w+", f.strip()):
+        if f.strip().startswith("$"):
+            if not re.fullmatch(r"\$[A-Za-z_]\w*(?:\.value)?", f.strip()):
+                raise TranslationError(f"`{f.strip()}` is not a template variable")
             parts.append(f.strip().split(".")[0])
             continue
         parts.extend(translate_filter(f, ctx, metric_kind))
+    for part in parts:
+        lab = re.match(r"\s*(\$?[\w.]*)", part).group(1)
+        if not lab.startswith("$") and not _LABEL.fullmatch(lab):
+            raise Untranslatable(f"`{lab}` is not a valid Dash0 label name")
     return "{" + ", ".join(parts) + "}"
 
 
@@ -587,7 +609,13 @@ def _each(make, sels):
     return parts[0] if len(parts) == 1 else "(" + " or ".join(parts) + ")"
 
 
+_LABEL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _by(groups):
+    for g in groups:
+        if not _LABEL.fullmatch(g):
+            raise Untranslatable(f"`{g}` is not a valid Dash0 label name to group by")
     return f" by ({', '.join(groups)})" if groups else ""
 
 
@@ -649,7 +677,7 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
     sels = selectors(mq.metric, mq, ctx)
     w = ctx.window
     rollup = mods.get("rollup") or []
-    rollup_secs = rollup[1] + "s" if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]) else None
+    rollup_secs = _rollup_secs(rollup)
     if kind == "distribution" and "rollup" in mods and len(mods["rollup"]) > 1 and ctx.mode == "dashboard":
         w = mods["rollup"][1] + "s"
     if kind == "distribution":
@@ -706,6 +734,15 @@ def _gauge_over_window(sp, groups, sels, ctx):
     return _over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx)
 
 
+def _rollup_secs(rollup):
+    """`.rollup(method, 300)` -> "300s"; None without an interval. A zero interval is not a bucket."""
+    if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]):
+        if int(rollup[1]) == 0:
+            raise TranslationError("`.rollup()` interval must be positive")
+        return rollup[1] + "s"
+    return None
+
+
 def _over_window(e, ctx, step="1m"):
     """A monitor's time aggregation over its window (`max(last_1h):` -> max_over_time over 1h of `step`
     buckets), applied after any `.rollup()`; dashboards and `last` keep the expression as it is. A bucket
@@ -746,7 +783,7 @@ def _translate_host(mq, agg, mods, hm, ctx):
     sels = selectors(hm["otel"], mq, ctx, extra=extra)
     scale = hm.get("scale")
     rollup = mods.get("rollup") or []
-    rollup_secs = rollup[1] + "s" if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]) else None
+    rollup_secs = _rollup_secs(rollup)
     if hm.get("kind") == "counter":
         csp = sp if sp != "avg" else "sum"
         if _per_bucket(ctx) and ctx.time_agg != "avg":   # max(last_1h) of a rate: the max of per-minute rates
@@ -760,7 +797,7 @@ def _translate_host(mq, agg, mods, hm, ctx):
         e = _over_window(e, ctx, rollup_secs)
     else:
         e = _gauge_over_window(sp, groups, sels, ctx)
-    if scale:
+    if scale and agg != "count":   # `count:` counts series; scaling their values does not change it
         e = f"{scale} * {e}"
     return PQ(e, groups)
 
@@ -819,8 +856,7 @@ def _translate_apm(mq, agg, mods, ctx):
         else:
             sels = selectors(SPAN_COUNT_METRIC, mq, ctx, "apm", extra)
             count = lambda s, rng: f"{fn}({_rng(s, rng, ctx)})"   # noqa: E731
-        rollup = mods.get("rollup") or []
-        step = rollup[1] + "s" if len(rollup) > 1 and re.fullmatch(r"\d+", rollup[1]) else "1m"
+        step = _rollup_secs(mods.get("rollup") or []) or "1m"
         if ctx.mode == "monitor" and (ctx.time_agg not in (None, "sum", "avg") or
                                       (ctx.time_agg == "avg" and fn == "increase")):
             # e.g. max(last_10m): sum:trace.x.hits{...}.as_count() -> max of per-minute (per-rollup) counts
@@ -900,6 +936,11 @@ def translate(node, ctx: Ctx) -> PQ:
     raise TranslationError(f"unsupported node {node!r}")
 
 
+def _vector(p):
+    """PromQL functions take vectors: a bare number becomes `vector(n)`."""
+    return f"vector({p.expr})" if p.scalar else p.expr
+
+
 def _number(node, fn):
     """A numeric function argument (`5`, `-1`, `-(1)`) as text; anything else is a TranslationError."""
     if isinstance(node, Num):
@@ -926,7 +967,7 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
             if len(args) < 2:
                 raise TranslationError("`timeshift()` needs a shift in seconds")
             secs = abs(int(float(_number(args[1], n))))
-            ctx.offset = f"{secs}s"
+            ctx.offset = f"{secs}s" if secs else ""
         else:
             ctx.offset = OFFSETS[n]
         try:
@@ -946,12 +987,12 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
         return translate(args[0], ctx)
     if n in PASSTHRU:
         p = translate(args[0], ctx)
-        return PQ(f"{PASSTHRU[n]}({p.expr})", p.groups)
+        return PQ(f"{PASSTHRU[n]}({_vector(p)})", p.groups, p.scalar)
     if n in ("clamp_min", "clamp_max"):
         if len(args) < 2:
             raise TranslationError(f"`{n}()` needs a bound")
         p = translate(args[0], ctx)
-        return PQ(f"{n}({p.expr}, {_number(args[1], n)})", p.groups)
+        return PQ(f"{n}({_vector(p)}, {_number(args[1], n)})", p.groups, p.scalar)
     if n == "default_zero":
         p = translate(args[0], ctx)
         if p.groups:

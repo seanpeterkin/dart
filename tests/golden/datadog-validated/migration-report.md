@@ -83,12 +83,12 @@ Datadog (log alert): `logs("service:checkout").index("*").rollup("count").last("
 Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod status:error").rollup("count").by("resource_name").last("5m") > 20`  
 Dash0: `sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", deployment_environment_name="prod", otel_span_status_code="ERROR"}[5m])) > $__threshold` · ∅ no data yet  
 Channels: `@slack-ops-alerts`
-- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ
 
 ### 🟡 Checkout span latency
 Datadog (trace-analytics alert): `trace-analytics("service:checkout env:prod").rollup("avg", "@duration").last("10m") > 1500000000`  
 Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` · ✖ bad_data: 1:2: parse error: unexpected identifier
-- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ
+- Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ
 - span duration in nanoseconds, as Datadog's threshold
 
 ## Synthetic tests → synthetic checks
@@ -125,8 +125,8 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 | Checkout errors | timeseries | 🔴  | query not parseable: cannot parse at '* 2' |
 | RUM page views | timeseries | 🔴  | `rum` data source not supported |
 | Split by host | split_graph | 🔴  | widget type `split_graph` is not supported by the converter |
-| Span error rate by endpoint | timeseries | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ |
-| Checkout p95 (spans) | query_value | 🟡 · ✔ returns data | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ<br>span duration in nanoseconds, as Datadog shows @duration |
+| Span error rate by endpoint | timeseries | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ |
+| Checkout p95 (spans) | query_value | 🟡 · ✔ returns data | Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ<br>span duration in nanoseconds, as Datadog shows @duration |
 
 <details><summary>Query translations</summary>
 

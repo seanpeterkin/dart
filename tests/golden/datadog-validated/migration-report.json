@@ -210,7 +210,7 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ"
           ],
           "queries": [
             {
@@ -227,7 +227,7 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ",
+            "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ",
             "span duration in nanoseconds, as Datadog shows @duration"
           ],
           "queries": [
@@ -540,7 +540,7 @@
       "query": "trace-analytics(\"service:checkout env:prod status:error\").rollup(\"count\").by(\"resource_name\").last(\"5m\") > 20",
       "status": "approximated",
       "notes": [
-        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ"
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ"
       ],
       "promql": "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m])) > $__threshold",
       "channels": [
@@ -560,7 +560,7 @@
       "query": "trace-analytics(\"service:checkout env:prod\").rollup(\"avg\", \"@duration\").last(\"10m\") > 1500000000",
       "status": "approximated",
       "notes": [
-        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts every span it receives, so counts can differ",
+        "Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ",
         "span duration in nanoseconds, as Datadog's threshold"
       ],
       "promql": "1e9 * histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m]))) > $__threshold",

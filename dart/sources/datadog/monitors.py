@@ -23,16 +23,18 @@ SUPPORTED_TYPES = {"metric alert", "query alert", "log alert", "trace-analytics 
 
 def window(w):
     """last_5m -> 5m, last_1h -> 1h, last_1d -> 1d, last_1w -> 1w"""
-    m = re.match(r"last_(\d+)([smhdw])", w)
-    if not m:
+    m = re.fullmatch(r"last_(\d+)([smhdw])", w)
+    if not m or int(m.group(1)) == 0:
         raise dq.TranslationError(f"unsupported window {w}")
+    if int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)] > 90 * 86400:
+        raise dq.TranslationError(f"window {w} is longer than 90 days")
     return m.group(1) + m.group(2)
 
 
 def parse_handles(message):
     """Notification handles in a message, each once (alert and recovery blocks often repeat them)."""
     channels = []
-    for h in dict.fromkeys(_HANDLE.findall(message or "")):
+    for h in dict.fromkeys(_HANDLE.findall(message if isinstance(message, str) else "")):
         if "@" in h:
             channels.append({"handle": f"@{h}", "type": "email_v2", "target": h})
             continue
@@ -57,6 +59,7 @@ def plain_name(name):
 def convert_message(msg, mapping, warning=None, kind="otel", metric=None):
     """DD monitor template -> Prometheus alert template. `kind` "apm" names tags as span labels
     (`{{resource_name.name}}` -> dash0_operation_name) for span and trace.* monitors."""
+    msg = msg if isinstance(msg, str) else ""
     text = _HANDLE.sub("", msg or "")
     text = re.sub(r"\{\{\s*[#^/]\s*\w+(?:\s+[^}]*)?\}\}", "", text)       # {{#is_alert}} {{/is_warning}} ...
     text = re.sub(r"\{\{\s*value\s*\}\}", '{{ $value | printf "%.2f" }}', text)
@@ -175,6 +178,8 @@ class MonitorConverter:
         ctx = dq.Ctx(mapping=self.mapping, mode="monitor", window=win,
                      time_agg=None if tagg == "percentile" else tagg, metric_types=self.metric_types, offset=offset)
         pq = dq.translate(dq.parse(text), ctx)
+        if pq.scalar:
+            raise dq.TranslationError("the query has no metric")
         return pq.expr, ctx.notes, ctx.status
 
     def _log_expr(self, q):

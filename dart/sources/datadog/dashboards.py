@@ -48,13 +48,33 @@ class DashboardConverter:
 
     # ------------------------------------------------------------------ public
     def convert(self, dd):
+        """-> (dashboard doc, widget report entries). A dashboard the converter cannot handle as a whole
+        becomes an empty dashboard whose one entry says so; it never stops the run."""
+        try:
+            return self._convert(dd)
+        except Exception as e:  # noqa: BLE001  (a converter bug must not abort the whole migration)
+            title = dd.get("title") if isinstance(dd.get("title"), str) else "Untitled"
+            self.variable_matchers = {}
+            note = (f"DART could not convert this dashboard ({type(e).__name__}: {e}); left for review. Please "
+                    "report it with the original dashboard")
+            panels = {"not-migrated": assets.markdown_panel("Not migrated", f"**{note}**")}
+            doc = assets.dashboard(self.source, title, str(dd.get("id", "")),
+                                   [assets.grid([{"content": {"$ref": "#/spec/panels/not-migrated"}, "x": 0, "y": 0,
+                                                  "width": 24, "height": 6}], None)], panels)
+            return doc, [{"widget": "(whole dashboard)", "type": "dashboard", "group": None, "status": "manual",
+                          "notes": [note], "queries": []}]
+
+    def _convert(self, dd):
         self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
-        self.template_vars = {tv["name"]: tv for tv in dd.get("template_variables") or []}
+        tvars = [tv for tv in dd.get("template_variables") or [] if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
+        dd = {**dd, "template_variables": tvars, "widgets": [w for w in dd.get("widgets") or [] if isinstance(w, dict)]}
+        self.template_vars = {tv["name"]: tv for tv in tvars}
         free = dd.get("layout_type") == "free"
         top_items = []
         auto = assets.AutoLayout()
         for w in dd.get("widgets", []):
-            d = w.get("definition", {})
+            d = w.get("definition") if isinstance(w.get("definition"), dict) else {}
+            w = {**w, "definition": d}
             if d.get("type") == "group":
                 items, gauto = [], assets.AutoLayout()
                 for cw in d.get("widgets", []):
@@ -377,9 +397,13 @@ class DashboardConverter:
     def _place(self, pid, w, auto, free):
         lay = w.get("layout")
         ref = {"$ref": f"#/spec/panels/{pid}"}
+        try:
+            lay = {k: int(float(lay[k])) for k in ("x", "y", "width", "height")} if isinstance(lay, dict) else None
+        except (KeyError, TypeError, ValueError):
+            lay = None   # an unreadable layout: placed automatically
         if lay and free:
-            return {"content": ref, "x": int(lay["x"]) * 2, "y": int(lay["y"]) * 2,
-                    "width": max(2, int(lay["width"]) * 2), "height": max(3, int(lay["height"]) * 2)}
+            return {"content": ref, "x": lay["x"] * 2, "y": lay["y"] * 2,
+                    "width": max(2, lay["width"] * 2), "height": max(3, lay["height"] * 2)}
         t = w.get("definition", {}).get("type")
         width, height = (8, 5) if t in ("query_value", "note", "free_text") else (12, 8)
         if t == "log_stream":
