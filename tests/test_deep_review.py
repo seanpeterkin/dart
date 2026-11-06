@@ -85,6 +85,31 @@ class MappingTest(unittest.TestCase):
         self.assertIn("$labels.aws_msk_cluster_name", doc["spec"]["groups"][0]["rules"][0]["annotations"]["description"])
 
 
+class UnsampledTest(unittest.TestCase):
+    """With Dash0 sampling off, a live org measured POST /api/checkout over 15 minutes: the app's own request
+    count 861, Datadog trace hits 860, dash0.spans 860, dash0.spans.red 783."""
+
+    def test_apm_unsampled_reads_stored_spans(self):
+        m = mapping("apm_unsampled: true\n")
+        _, e = convert("sum(last_15m):sum:trace.http.server.request.hits{service:a}.as_count() > 1", m)
+        self.assertEqual(e["promql"], 'sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", '
+                                      'service_name="a"}[15m])) > $__threshold')
+        self.assertEqual(e["status"], "translated")
+        self.assertIn("apm_unsampled: true", notes(e))
+        _, e = convert("avg(last_5m):p95:trace.http.server.request{service:a} > 1", m)
+        self.assertIn('dash0.spans.duration", otel_span_kind="SERVER"', e["promql"])
+        self.assertEqual(e["status"], "translated")
+
+    def test_default_reads_red_and_names_the_option(self):
+        _, e = convert("sum(last_15m):sum:trace.http.server.request.hits{service:a}.as_count() > 1")
+        self.assertIn("dash0.spans.red", e["promql"])
+        self.assertIn("`apm_unsampled: true` reads the stored spans", notes(e))
+
+    def test_span_count_note_says_retune(self):
+        e = convert('trace-analytics("service:a").rollup("count").last("5m") > 1', mtype="trace-analytics alert")[1]
+        self.assertIn("may need retuning", notes(e))
+
+
 class SpanTest(unittest.TestCase):
     def parse(self, q):
         return spans.parse_span_search(q, mapping())

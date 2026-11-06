@@ -65,7 +65,7 @@ class CompareTest(unittest.TestCase):
 
     def test_window_ends_at_the_last_minute(self):
         out, end, params = self.query("sum:x{*}", "avg", "1d", [{"scope": "*", "pointlist": [[0, 2.0], [1, 4.0]]}])
-        self.assertEqual(end, 1_700_000_100)                  # the minute, not midnight UTC
+        self.assertEqual(end, 1_700_000_040)   # a minute before the last minute (Datadog still ingests it), not midnight UTC
         self.assertEqual((params["from"], params["to"]), (end - 86400, end))
         self.assertTrue(params["query"].endswith(".rollup(avg, 60)"))
         self.assertEqual(out, {"*": 3.0})

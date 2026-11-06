@@ -15,7 +15,8 @@ Override any of it with --mapping my-mapping.yaml (same structure as DEFAULTS). 
   * `metric_tags: {metric: {tag: attribute or {attribute, values}}}` overrides `tags` for one metric
   * an `apm_operations` entry can be {kind: SERVER, filters: {label: value}} ("~" prefix = regex), so
     trace.<operation>.* selects that operation's spans instead of every span of the service
-  * `apm_unsampled: true` says every span reaches Dash0 (no sampling), so trace.* counts are exact
+  * `apm_unsampled: true` says nothing samples spans (SDK, Collector or Dash0 sampling rules), so trace.*
+    reads the stored spans (`dash0.spans`), which then count every span
 """
 import copy
 import re

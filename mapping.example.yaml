@@ -24,7 +24,8 @@ apm_operations:
     kind: SERVER
     filters: {rpc_system: grpc}
 
-# Every span reaches Dash0 unsampled, so trace.* counts match Datadog's
+# Nothing samples spans (SDK, Collector or Dash0 sampling rules), so trace.* reads the stored spans
+# (dash0.spans) and counts match Datadog's
 # apm_unsampled: true
 
 host_metrics:

@@ -18,7 +18,8 @@ from .logs import BoolParser, check_variables, dnf, tokenize
 KIND_KEY = "otel.span.kind"
 _TV = re.compile(r"(?:@?[\w.\-]+:)?\$(\w+)(?:\.value)?")   # `env:$env` / `$env`: a dashboard variable
 SAMPLING_NOTE = ("Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts "
-                 "the spans it stores, after its sampling rules, so counts can differ")
+                 "the spans it stores, after its sampling rules, so counts can differ and a count threshold "
+                 "tuned on Datadog's indexed spans may need retuning")
 _QUANTILE = re.compile(r"^(?:pc|p)(\d+(?:\.\d+)?)$")
 
 

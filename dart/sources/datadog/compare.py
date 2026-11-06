@@ -23,7 +23,7 @@ ROLLUP = {"avg": "avg", "sum": "sum", "min": "min", "max": "max", "last": "avg",
 
 
 def _dd_metric(dd, expr, tagg, win, mapping=None):
-    """The monitor's value per group over the window ending at the last complete minute: Datadog's
+    """The monitor's value per group over the window ending at the last ingested minute: Datadog's
     per-minute rollup (per 5 minutes beyond a day), aggregated here the way the monitor aggregates time."""
     secs = seconds(win)
     step = 60 if secs <= 86400 else 300
@@ -65,9 +65,15 @@ def _over_time(tagg, vals):
     return sum(vals) / len(vals)   # avg (and percentile, approximately)
 
 
+# Datadog is still ingesting its newest minute: live, a 15-minute window ending at the last complete minute
+# read 2% low in Datadog, and every window ending a minute earlier matched Dash0 exactly. Both sides end
+# this much earlier.
+INGEST_LAG = 60
+
+
 def _aligned(secs):
-    """End of the last complete `secs` bucket."""
-    return (int(time.time()) // secs) * secs
+    """End of the last `secs` bucket Datadog has finished ingesting."""
+    return ((int(time.time()) - INGEST_LAG) // secs) * secs
 
 
 def _dd_logs(dd, q, mapping=None):
@@ -92,7 +98,7 @@ def _dd_logs(dd, q, mapping=None):
 
 def _dd_spans(dd, q, mapping=None):
     """A trace-analytics monitor's value per group, from Datadog's span analytics API, over the window
-    ending at the last complete minute (Datadog's @duration is in nanoseconds, as the Dash0 rule is)."""
+    ending at the last ingested minute (Datadog's @duration is in nanoseconds, as the Dash0 rule is)."""
     m = _SPAN_MON.match(q)
     rollup, by, win = _chain(m)
     secs = seconds(win)

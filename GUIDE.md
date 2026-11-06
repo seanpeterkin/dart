@@ -208,7 +208,7 @@ terraform apply
 ./dart.sh compare datadog
 ```
 
-For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same window, ending at the last complete minute, then prints both values per group with the difference:
+For each translated monitor it evaluates the Datadog monitor query in Datadog and the check rule expression in Dash0 over the same window, ending a minute before the last complete minute (Datadog is still ingesting its newest minute), then prints both values per group with the difference:
 
 ```text
 Payment failures spiking
@@ -316,7 +316,7 @@ metric_tags:
 | `metric_tags` | tag, on one metric only | attribute (and values) | None; overrides `tags` for that metric |
 | `apm_tags` | tag on `trace.*` metrics | span attribute | `resource_name` to `dash0.operation.name`, `http.status_code` to `http.response.status_code` |
 | `apm_operations` | `trace.<operation>` name | span kind, plus optional `filters` | `http.server.request` to SERVER, `http.client.request` to CLIENT. An operation not listed counts every span of the service, and the report says so |
-| `apm_unsampled` | (true or false) | whether every span reaches Dash0 | `false`: `trace.*` translations that read sampled span metrics are marked approximated (see APM metrics under Known differences) |
+| `apm_unsampled` | (true or false) | whether anything samples spans before Dash0 stores them | `false` (default): server operations read `dash0.spans.red`, counted before Dash0's sampling rules, and other `trace.*` translations read sampled span metrics and are marked approximated. `true`: nothing samples spans (SDK, Collector or Dash0 sampling rules), so every `trace.*` translation reads the stored spans (`dash0.spans`, `dash0.spans.duration`), which then count every span (see APM metrics under Known differences) |
 | `host_metrics` | Agent-style host metric | hostmetrics metric, filter and scale | `system.cpu.user` to `system.cpu.utilization` with `cpu.mode=user`, times 100 |
 | `log_fields` | log search facet (and optionally its values) | log record field (and values) | `service` to `service.name`, `host` to `host.name` |
 | `log_status` | log `status:` value | severity range | `error` to ERROR or FATAL, `warn` to WARN |
@@ -336,10 +336,10 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Tags `service`, `env`, `host`, `version` and other tags | OTel attributes as labels (`service_name`, `payment_provider` …) | Translated |
 | `otel.`-prefixed metrics | The original OTel metric | Translated |
 | Agent-style host metrics (`system.cpu.user`, `system.load.1`, `system.mem.usable`, `system.net.bytes_rcvd` …) | OTel hostmetrics | Translated |
-| APM `trace.<op>.hits` / `.errors` / latency of server operations | `dash0.spans.red`, which Dash0 computes from every span before its sampling rules, as Datadog computes `trace.*` metrics | Translated |
+| APM `trace.<op>.hits` / `.errors` / latency of server operations | `dash0.spans.red`, which Dash0 computes from every span before its sampling rules, as Datadog computes `trace.*` metrics. With `apm_unsampled: true`, the stored spans (`dash0.spans`, `dash0.spans.duration`) | Translated |
 | APM `trace.*` of client or unmapped operations, or filtered / grouped by other attributes | `dash0.spans` counts and `dash0.spans.duration` latency (sampled) | Approximated |
 | Log searches (`service:x status:error @attr:v "text"`) | `dash0.logs` counts, or LogTable filters | Translated |
-| Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.red` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
+| Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.duration` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
 | Template variables (`$env`) | Dash0 filter variables | Translated |
 | Formulas and comparisons, `top()`, `week_before()`, `timeshift()`, `per_second()`, `per_minute()`, `abs()`, `default_zero()`, `count_nonzero()` … | PromQL arithmetic, `topk` / `bottomk`, `offset`, `rate`, `or vector(0)`, `count` … | Translated |
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
@@ -391,8 +391,8 @@ Expect these differences between the two platforms:
 | Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
-| Span search counts | Counts from `spans` queries and `trace-analytics` monitors can differ | Datadog reads the spans it ingested and indexed; Dash0 counts the spans it stored, after its sampling rules |
-| APM metrics | `trace.*` of server operations match closely; client operations and other attributes can read lower | Server operations come from `dash0.spans.red`, counted before Dash0's sampling rules. `dash0.spans.red` holds server operations with a fixed set of labels only, so anything else reads sampled spans. Spans dropped before they reach Dash0 (SDK or Collector sampling) are missing from both |
+| Span search counts | Counts from `spans` queries and `trace-analytics` monitors can differ, so a count threshold may need retuning | Datadog reads the spans it ingested and indexed (its default retention filters keep every error span and a sample of the rest, so error counts can match while totals do not); Dash0 counts the spans it stored, after its sampling rules |
+| APM metrics | `trace.*` of server operations match within a few percent; client operations and other attributes can read lower | Server operations come from `dash0.spans.red`, counted before Dash0's sampling rules. `dash0.spans.red` holds server operations with a fixed set of labels only, so anything else reads sampled spans. When nothing samples your spans, set `apm_unsampled: true`: every `trace.*` query then reads the stored spans, which match Datadog's counts. Spans dropped before they reach Dash0 (SDK or Collector sampling) are missing from both |
 | Up-down counters with delta temporality | Queries over them are rejected ("does not support ... Sum, temporality Delta and monotonicity false"); `--validate` says so next to the query | Dash0 accepts these at ingest but cannot query them. SDK temporality presets keep up-down counters cumulative, so they usually come from a receiver or a custom exporter: convert them with the Collector's `deltatocumulative` processor |
 | Check rule names | Rules appear as `datadog - <monitor name>` | Dash0 shows PrometheusRule check rules as group name and alert name |
 | Long windows | Rules over more than 70 minutes evaluate every 5 minutes | A Dash0 requirement; the tool sets it automatically |
