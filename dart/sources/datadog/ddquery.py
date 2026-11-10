@@ -712,6 +712,10 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
             step = rollup_secs or "1m"
             inner = f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, step, ctx)})', sels)})"
             return PQ(_over_window(inner, ctx, step), groups)
+        if ctx.mode == "dashboard" and rollup_secs:
+            w = rollup_secs
+            ctx.approx(f"`.rollup({', '.join(rollup)})`: each chart point shows the {fn} over the {rollup_secs} "
+                       f"before it; Datadog shows one point per {rollup_secs} bucket")
         return PQ(f"{sp}{_by(groups)} ({_each(lambda s: f'{fn}({_rng(s, w, ctx)})', sels)})", groups)
     # gauge
     sp = SPACE.get(agg, "avg")
@@ -991,6 +995,8 @@ def translate(node, ctx: Ctx) -> PQ:
         p = translate(node.expr, ctx)
         return PQ(f"-({p.expr})", p.groups, p.scalar)
     if isinstance(node, Bin):
+        if node.op == "/" and isinstance(node.right, Num) and float(node.right.value) == 0:
+            raise Untranslatable("division by zero: Datadog shows no value, PromQL returns +Inf (an alert would fire)")
         a, b = translate(node.left, ctx), translate(node.right, ctx)
         match = ""
         if not a.scalar and not b.scalar and a.groups is not None and b.groups is not None and set(a.groups) != set(b.groups):
@@ -1088,6 +1094,8 @@ def _translate_call(node: Call, ctx: Ctx) -> PQ:
         ctx.approx(f"`{n}()` approximated with deriv() over a 5m subquery")
         return PQ(f"deriv(({p.expr})[5m:1m])", p.groups)
     if n == "cumsum":
+        if ctx.mode == "monitor":   # dropping it alerts on a different condition
+            raise Untranslatable("`cumsum()` in a monitor has no PromQL equivalent")
         ctx.approx("`cumsum()` has no PromQL equivalent; the per-interval series is shown instead")
         return translate(args[0], ctx)
     if n == "count_nonzero":

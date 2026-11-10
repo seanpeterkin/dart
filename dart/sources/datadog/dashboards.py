@@ -37,9 +37,62 @@ def _top_limit(q, wtype):
     """A top list's group limit (Datadog shows only the top N groups)."""
     if wtype != "toplist":
         return None
-    limits = [g.get("limit") for g in q.get("group_by") or [] if isinstance(g.get("limit"), int)]
+    limits = [g.get("limit") for g in _group_by(q) if isinstance(g.get("limit"), int)]
     return limits[0] if limits else None
 
+
+# widget types whose panel shows query results: one without a query would be an empty panel marked translated
+QUERY_WIDGETS = {"timeseries", "query_value", "toplist", "query_table", "heatmap", "distribution", "change",
+                 "sunburst", "treemap", "geomap", "scatterplot"}
+
+
+def _group_by(q):
+    """A query's group_by as [{"facet": ...}]: Datadog sends a list of facets, or (logs) an object
+    `{fields: [...], limit, sort}`."""
+    gb = q.get("group_by")
+    if isinstance(gb, dict):
+        return [{"facet": f, "limit": gb.get("limit")} for f in gb.get("fields") or [] if isinstance(f, str)]
+    return [g for g in gb or [] if isinstance(g, dict) and isinstance(g.get("facet"), str)]
+
+
+def _group_children(d):
+    """A group's widgets, with groups nested inside it flattened into it (their panels would be lost)."""
+    for cw in d.get("widgets") or []:
+        if not isinstance(cw, dict):
+            continue
+        cd = cw.get("definition") if isinstance(cw.get("definition"), dict) else {}
+        if cd.get("type") == "group":
+            yield from _group_children(cd)
+        else:
+            yield cw
+
+
+_VAR_REF = re.compile(r"(?:@?[\w.\-]+:)?\$([A-Za-z_]\w*)(?:\.value)?\b")
+
+
+def _without_undeclared_variables(w, declared):
+    """A widget whose queries reference `$nope`, a variable the dashboard does not define, with that filter
+    removed and a note. Left in, it would be invalid PromQL; Datadog itself has no value for it."""
+    d = w.get("definition") if isinstance(w.get("definition"), dict) else {}
+    if not d or "requests" not in d and d.get("type") != "group":
+        return w
+    missing = set()
+
+    def drop(m):
+        if m.group(1) in declared or m.group(1).startswith("__"):
+            return m.group(0)
+        missing.add(m.group(1))
+        return "*"
+    if d.get("type") == "group":
+        return {**w, "definition": {**d, "widgets": [_without_undeclared_variables(cw, declared) if isinstance(cw, dict)
+                                                     else cw for cw in d.get("widgets") or []]}}
+    requests = json.loads(_VAR_REF.sub(drop, json.dumps(d["requests"])))
+    if not missing:
+        return w
+    note = ", ".join(f"`${n}`" for n in sorted(missing))
+    return {**w, "definition": {**d, "requests": requests},
+            "_dart_notes": list(w.get("_dart_notes") or []) +
+            [f"{note} is not a variable of this dashboard; its filter was removed, so the panel is unfiltered there"]}
 
 _IDENT = re.compile(r"[A-Za-z_]\w*")
 
@@ -99,9 +152,15 @@ class DashboardConverter:
     def _convert(self, dd):
         self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
         tvars = [tv for tv in dd.get("template_variables") or [] if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
-        dd = {**dd, "template_variables": tvars, "widgets": [w for w in dd.get("widgets") or [] if isinstance(w, dict)]}
+        widgets = dd.get("widgets") if isinstance(dd.get("widgets"), list) else []
+        for i, w in enumerate(widgets):
+            if not isinstance(w, dict):
+                self.report.append({"widget": f"widget {i + 1}", "type": "unknown", "group": None, "status": "manual",
+                                    "notes": [f"not a widget object ({type(w).__name__}); skipped"], "queries": []})
+        dd = {**dd, "template_variables": tvars, "widgets": [w for w in widgets if isinstance(w, dict)]}
         dd, tvars = _identifier_variables(dd, tvars)
         self.template_vars = {tv["name"]: tv for tv in tvars}
+        dd = {**dd, "widgets": [_without_undeclared_variables(w, self.template_vars) for w in dd["widgets"]]}
         free = dd.get("layout_type") == "free"
         top_items = []
         auto = assets.AutoLayout()
@@ -110,7 +169,7 @@ class DashboardConverter:
             w = {**w, "definition": d}
             if d.get("type") == "group":
                 items, gauto = [], assets.AutoLayout()
-                for cw in d.get("widgets", []):
+                for cw in _group_children(d):
                     pid = self._panel(cw, d.get("title"))
                     if pid:
                         items.append(self._place(pid, cw, gauto, False))
@@ -148,15 +207,29 @@ class DashboardConverter:
 
     # -------------------------------------------------------------------- panels
     def _panel(self, w, group):
-        d = w.get("definition", {})
-        t = d.get("type")
-        title = d.get("title") or (t.replace("_", " ").title() if t else "Panel")
+        d = w.get("definition") if isinstance(w.get("definition"), dict) else {}
+        t = d.get("type") if isinstance(d.get("type"), str) else None
+        title = d.get("title") if isinstance(d.get("title"), str) and d.get("title") else (
+            t.replace("_", " ").title() if t else "Panel")
         pid = assets.panel_id(title, self.panels)
-        entry = {"widget": title, "type": t, "group": group, "status": "translated", "notes": [], "queries": []}
+        entry = {"widget": title, "type": t or "unknown", "group": group, "status": "translated",
+                 "notes": list(w.get("_dart_notes") or []), "queries": []}
+        if entry["notes"]:
+            entry["status"] = "approximated"
         self.report.append(entry)
         self._event_range = False
+        if not t:
+            entry["status"] = "manual"
+            entry["notes"].append("the widget has no definition or type; left for review")
+            self.panels[pid] = assets.markdown_panel(title, "**Not migrated automatically.** The Datadog widget "
+                                                            "has no definition or type.")
+            entry["panel_id"] = pid
+            return pid
         try:
             panel = self._build(t, d, entry)
+            if t in QUERY_WIDGETS and not entry["queries"] and entry["status"] != "manual":
+                entry["status"] = "manual"
+                entry["notes"].append("the widget has no queries; left for review")
         except dq.TranslationError as e:
             entry["status"] = "manual"
             entry["notes"].append(f"query not parseable: {e}")
@@ -229,7 +302,8 @@ class DashboardConverter:
             return {"kind": "PieChart", "spec": {"calculation": "sum", "format": {"unit": "decimal", "shortValues": True}}}
         if t in ("heatmap", "distribution"):
             entry["status"] = "approximated" if entry["status"] == "translated" else entry["status"]
-            entry["notes"].append(f"{t} rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query)")
+            entry["notes"].append(f"{t} rendered as a time series of the query (Dash0HeatmapChart needs a histogram "
+                                  "query)")
             return {"kind": "TimeSeriesChart", "spec": {"legend": {"mode": "list", "position": "bottom"}}}
         entry["status"] = "approximated" if entry["status"] == "translated" else entry["status"]
         entry["notes"].append(f"{t} rendered as a time series chart")
@@ -336,7 +410,7 @@ class DashboardConverter:
         try:
             eq, notes = spans.event_query(compute.get("aggregation"), compute.get("metric"),
                                           spans.parse_span_search(search, self.mapping),
-                                          spans.group_keys([g["facet"] for g in q.get("group_by") or []], self.mapping))
+                                          spans.group_keys([g["facet"] for g in _group_by(q)], self.mapping))
             built = build(eq, window, latency_metric=SPAN_DURATION_METRIC)
         except (dq.Untranslatable, ValueError) as e:
             entry["status"] = "manual"
@@ -370,7 +444,7 @@ class DashboardConverter:
             entry["notes"].append(f"log `{agg}` over a measure has no Dash0 query equivalent; "
                                   "create a log-derived metric (signal to metrics) and chart that")
             return None
-        groups = [to_label(self.mapping.log_field(g["facet"])) for g in q.get("group_by") or []]
+        groups = [to_label(self.mapping.log_field(g["facet"])) for g in _group_by(q)]
         try:
             sels = logs_selectors((q.get("search") or {}).get("query", ""), self.mapping, notes)
         except LogsUntranslatable as e:

@@ -349,6 +349,10 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Timeseries, query value, toplist, table, pie / sunburst, note, group, log stream widgets | TimeSeriesChart, StatChart, TimeSeriesTable, PieChart, Markdown, grid sections, LogTable | Translated |
 | `cumsum()`, `diff()`, smoothing functions, heatmap / distribution / change widgets, ratio formulas in single-value widgets, `min:` / `max:` on distributions | Closest PromQL equivalent | Approximated |
 | `anomalies()`, `forecast()`, `outliers()` | Base query translated, rule created disabled | Needs review |
+| `cumsum()` or division by a literal 0 in a monitor | Not converted (the alert would fire on a different condition) | Needs review |
+| Recovery thresholds (`critical_recovery`, `warning_recovery`) | Not carried over: the check rule recovers once the value is back past its threshold | Approximated |
+| A query that uses `$name` the dashboard does not define | The filter is removed and the report says so | Approximated |
+| A synthetics alert monitor whose test is not in the export | Listed for review (normally the test replaces it) | Needs review |
 | Composite, service check, SLO, event, process and RUM monitors | Not converted; the report suggests the Dash0 equivalent | Needs review |
 | Host map, SLO, service summary, event stream, iframe and image widgets | Markdown placeholder panel | Needs review |
 | Log aggregations over a measure (anything other than count) | Not converted | Needs review |

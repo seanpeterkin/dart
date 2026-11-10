@@ -2,6 +2,8 @@
 
 Prospect feedback 14: 156 span widgets and 39 span-search monitors were not converted at all.
 """
+import json
+import re
 import unittest
 
 from dart.core.eventquery import SPAN_STATUS_KEY, Filter
@@ -16,8 +18,12 @@ def parse(q, m=None):
 
 
 def widget(queries, formula):
-    dd = {"id": "d", "title": "D", "layout_type": "ordered", "widgets": [{"definition": {
-        "type": "timeseries", "title": "w", "requests": [{"queries": queries, "formulas": [{"formula": formula}]}]}}]}
+    # the dashboard declares the variables its queries use, as Datadog requires
+    names = sorted(set(re.findall(r"\$([A-Za-z_]\w*)", json.dumps(queries))))
+    dd = {"id": "d", "title": "D", "layout_type": "ordered",
+          "template_variables": [{"name": n, "prefix": n, "default": "*"} for n in names],
+          "widgets": [{"definition": {
+              "type": "timeseries", "title": "w", "requests": [{"queries": queries, "formulas": [{"formula": formula}]}]}}]}
     _, widgets = DashboardConverter(mapping(), {}, SOURCE.info).convert(dd)
     return widgets[0]
 

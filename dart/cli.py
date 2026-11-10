@@ -51,6 +51,8 @@ def check_bundle(path, source):
 
 
 def cmd_convert(source, args):
+    if os.path.lexists(args.out) and not os.path.isdir(args.out):
+        raise SourceError(f"--out {args.out} exists and is not a directory; pass a directory")
     check_bundle(args.bundle, source)
     result = source.convert(args, args.bundle)
     writer.write(result, source.info, args.out, dataset=args.dataset, run_validation=args.validate)
