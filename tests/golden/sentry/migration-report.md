@@ -163,25 +163,25 @@ Would route to: `jane@example.com` (no Dash0 rule created)
 
 - **Requests and p95**  
   Sentry: `count() | span.op:http.server`  
-  Dash0: `sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+  Dash0: `sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))`
 - **Requests and p95**  
   Sentry: `p95(span.duration) | span.op:http.server`  
-  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))`
 - **Latency by route**  
   Sentry: `p95(span.duration) | is_transaction:true by http.route`  
-  Dash0: `histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+  Dash0: `histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))`
 - **Errors by type**  
   Sentry: `count() by error.type`  
-  Dash0: `sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+  Dash0: `sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))`
 - **p95 latency**  
   Sentry: `p95(span.duration)`  
-  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"backend|web", deployment_environment_name="prod"}[$__range])))`
+  Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__range])))`
 - **Throughput**  
   Sentry: `epm()`  
-  Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))`
+  Dash0: `60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))`
 - **Slow transactions**  
   Sentry: `avg(transaction.duration)`  
-  Dash0: `histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))`
+  Dash0: `histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))`
 
 </details>
 
@@ -224,9 +224,9 @@ Would route to: `jane@example.com` (no Dash0 rule created)
 
 - **Log volume**  
   Sentry: `count() | severity:[error,warning]`  
-  Dash0: `sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|WARN", deployment_environment_name=~"prod|staging"}[$__interval]))`
+  Dash0: `sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"^(?:ERROR|WARN)$", deployment_environment_name=~"^(?:prod|staging)$"}[$__interval]))`
 - **Failure rate**  
   Sentry: `failure_rate()`  
-  Dash0: `sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging"}[$__range]))`
+  Dash0: `sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"^(?:prod|staging)$", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"^(?:prod|staging)$"}[$__range]))`
 
 </details>

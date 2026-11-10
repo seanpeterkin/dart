@@ -105,7 +105,7 @@ class SpansTest(unittest.TestCase):
         self.assertIn('otel_span_status_code="ERROR"', build(t.query, "5m").expr)
         self.assertEqual(t.status, "approximated")
         t = tr("count()", "span.status:ok")
-        self.assertIn('otel_span_status_code=~"OK|UNSET"', build(t.query, "5m").expr)
+        self.assertIn('otel_span_status_code=~"^(?:OK|UNSET)$"', build(t.query, "5m").expr)
         self.assertEqual(t.status, "approximated")
 
     def test_unknown_key_passes_through_approximated(self):
@@ -119,7 +119,7 @@ class SpansTest(unittest.TestCase):
         self.assertEqual(tr("count()", "environment:prod OR environment:stage !http.method:[GET,HEAD]").status,
                          "manual")
         t = tr("count()", "(environment:prod OR environment:stage) !http.method:[GET,HEAD]")
-        self.assertIn('deployment_environment_name=~"prod|stage", http_request_method!~"GET|HEAD"',
+        self.assertIn('deployment_environment_name=~"^(?:prod|stage)$", http_request_method!~"^(?:GET|HEAD)$"',
                       build(t.query, "5m").expr)
         self.assertEqual(t.status, "translated")
 
@@ -169,7 +169,7 @@ class LogsTest(unittest.TestCase):
         t = tr("count()", "severity:error timeout", event_types=LOGS)
         e = build(t.query, "5m").expr
         self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range="ERROR", '
-                            'otel_log_body=~"(?i).*timeout.*"}[5m]))')
+                            'otel_log_body=~"(?i)^(?:.*timeout.*)$"}[5m]))')
         self.assertEqual(t.status, "approximated")
 
 
@@ -300,7 +300,7 @@ class ReviewFixesTest(unittest.TestCase):
             self.assertEqual(t.status, "approximated", value)
             self.assertIn(f'otel_log_severity_range="{level}"', build(t.query, "5m").expr, value)
         t = tr("count()", "severity:[warning,err]", event_types=LOGS)
-        self.assertIn('otel_log_severity_range=~"WARN|ERROR"', build(t.query, "5m").expr)
+        self.assertIn('otel_log_severity_range=~"^(?:WARN|ERROR)$"', build(t.query, "5m").expr)
         for value in ("bogus", "warn*", "notice"):
             self.assert_manual(f"severity:{value}", event_types=LOGS)
 
@@ -311,14 +311,14 @@ class ReviewFixesTest(unittest.TestCase):
             t = tr("count()", f"span.status:{value}")
             self.assertIn('otel_span_status_code="ERROR"', build(t.query, "5m").expr, value)
         t = tr("count()", "span.status:[ok,internal_error]")
-        self.assertIn('otel_span_status_code=~"OK|UNSET|ERROR"', build(t.query, "5m").expr)
+        self.assertIn('otel_span_status_code=~"^(?:OK|UNSET|ERROR)$"', build(t.query, "5m").expr)
 
 
 class ReReviewTest(unittest.TestCase):
     """PR #20 re-review: B-F."""
 
     def test_negation_on_documented_span_labels_is_faithful(self):
-        for cond, matcher in (("!http.route:/health*", 'http_route!~"/health.*"'),
+        for cond, matcher in (("!http.route:/health*", 'http_route!~"^(?:/health.*)$"'),
                               ("!service.name:checkout", 'service_name!="checkout"'),
                               ("!resource.service.name:checkout", 'service_name!="checkout"'),
                               ("!dash0.operation.name:x", 'dash0_operation_name!="x"'),

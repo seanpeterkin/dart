@@ -19,7 +19,7 @@ class NegatedPhraseTest(unittest.TestCase):
     def test_negated_phrase_excludes_the_whole_phrase(self):
         for q in ('service:web -"health check"', 'service:web NOT "health check"'):
             sel = logs_selector(q, M, [])
-            self.assertIn('otel_log_body!~"(?i).*health check.*"', sel, q)
+            self.assertIn('otel_log_body!~"(?i)^(?:.*health check.*)$"', sel, q)
             self.assertNotIn("=~", sel, q)  # no word may turn into a positive match
 
     def test_negated_phrase_in_log_table(self):
@@ -37,7 +37,7 @@ class PromqlEscapingTest(unittest.TestCase):
             self.assertNotIn('\\."', sel, q)
 
     def test_regex_metacharacters_are_escaped_for_promql(self):
-        self.assertIn('path=~"/api/v1\\\\.2/.*"', logs_selector("@path:/api/v1.2/*", M, []))
+        self.assertIn('path=~"^(?:/api/v1\\\\.2/.*)$"', logs_selector("@path:/api/v1.2/*", M, []))
 
 
 class LogTableWildcardTest(unittest.TestCase):
@@ -132,13 +132,13 @@ class PromqlExistsAndBodyOrTest(unittest.TestCase):
 
     def test_or_of_full_text_terms_keeps_every_term(self):
         self.assertEqual(logs_selector('"timeout" OR "refused"', M, []),
-                         '{otel_metric_name="dash0.logs", otel_log_body=~"(?i).*(?:timeout|refused).*"}')
+                         '{otel_metric_name="dash0.logs", otel_log_body=~"(?i)^(?:.*(?:timeout|refused).*)$"}')
         self.assertEqual(core_logs.promql_matchers([(core_logs.BODY, "is_not", ["a.b", "c*"])]),
-                         ['otel_log_body!~"(?i).*(?:a\\\\.b|c.*).*"'])
+                         ['otel_log_body!~"(?i)^(?:.*(?:a\\\\.b|c.*).*)$"'])
 
     def test_single_full_text_term_unchanged(self):
         self.assertEqual(logs_selector('"timeout"', M, []),
-                         '{otel_metric_name="dash0.logs", otel_log_body=~"(?i).*timeout.*"}')
+                         '{otel_metric_name="dash0.logs", otel_log_body=~"(?i)^(?:.*timeout.*)$"}')
 
     def test_log_monitor_rule_uses_the_exists_matcher(self):
         mon = {"id": 1, "name": "paid", "type": "log alert", "message": "", "tags": [],

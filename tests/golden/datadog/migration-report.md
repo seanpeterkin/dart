@@ -41,7 +41,7 @@ Channels: `@oncall@example.com`, `@opsgenie-payments`, `@slack-ops-alerts`
 
 ### ✅ Checkout error logs
 Datadog (log alert): `logs("service:checkout status:error -\"health check\"").index("*").rollup("count").by("service").last("15m") > 100`  
-Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*"}[15m])) > $__threshold`  
+Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"^(?:ERROR|FATAL)$", otel_log_body!~"(?i)^(?:.*health check.*)$"}[15m])) > $__threshold`  
 Channels: `@webhook-incident-bot`
 
 ### ✅ Checkout p95 latency
@@ -151,7 +151,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
   Dash0: `histogram_avg(sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))`
 - **Error logs by service**  
   Datadog: `logs: status:error env:$env.value -"health check"`  
-  Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|FATAL", otel_log_body!~"(?i).*health check.*", $env}[$__interval]))`
+  Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"^(?:ERROR|FATAL)$", otel_log_body!~"(?i)^(?:.*health check.*)$", $env}[$__interval]))`
 - **Checkout errors**  
   Datadog: `logs: service:checkout (status:error OR status:warn) @http.status_code:5* "timeout"`  
   Dash0: `LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]`
@@ -160,7 +160,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
   Dash0: `((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))`
 - **Checkout p95 (spans)**  
   Datadog: `q  where q = service:checkout @http.status_code:2*`  
-  Dash0: `1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"2.*"}[$__range])))`
+  Dash0: `1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.duration", service_name="checkout", http_response_status_code=~"^(?:2.*)$"}[$__range])))`
 
 </details>
 
@@ -179,10 +179,10 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 
 - **Usable memory %**  
   Datadog: `avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}`  
-  Dash0: `avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"free|cached|buffered", k8s_cluster_name=~"(?i)edge-1"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)edge-1"}))`
+  Dash0: `avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"^(?:free|cached|buffered)$", k8s_cluster_name=~"(?i)^(?:edge-1)$"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)^(?:edge-1)$"}))`
 - **Network in (bytes/s)**  
   Datadog: `sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}`  
-  Dash0: `sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))`
+  Dash0: `sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)^(?:edge-1)$", host_name!~"^(?:canary-.*)$"}[$__interval]))`
 - **Error ratio**  
   Datadog: `e / h  where e = sum:trace.http.server.request.errors{env:prod} by {service}.as_count(); h = sum:trace.http.server.request.hits{env:prod}.as_count()`  
   Dash0: `(sum by (service_name) (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", otel_span_status_code="ERROR", deployment_environment_name="prod"}[$__interval])))) / on() group_left() (sum (histogram_count(increase({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", deployment_environment_name="prod"}[$__interval]))))`

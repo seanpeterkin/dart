@@ -54,7 +54,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"ERROR|WARN", deployment_environment_name=~"prod|staging"}[$__interval]))
+                query: sum (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"^(?:ERROR|WARN)$", deployment_environment_name=~"^(?:prod|staging)$"}[$__interval]))
                 seriesNameFormat: logs
     failure-rate:
       kind: Panel
@@ -74,7 +74,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"prod|staging"}[$__range]))
+                query: sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"^(?:prod|staging)$", otel_span_status_code="ERROR"}[$__range])) / sum (increase({otel_metric_name="dash0.spans", deployment_environment_name=~"^(?:prod|staging)$"}[$__range]))
     legacy:
       kind: Panel
       spec:

@@ -16,6 +16,23 @@ def wildcard_regex(value):
     return re.sub(r"([.+()\[\]{}|^$\\])", r"\\\1", value).replace("*", ".*").replace("?", ".")
 
 
+def anchored(rx):
+    """`rx` matching a whole label value. Dash0 matches `=~` and `!~` unanchored (`service_name=~"check"`
+    also matches `checkout`; checked live 2026-11-09), where Prometheus anchors them, so every regex DART
+    emits is wrapped in `^(?:...)$`. A leading `(?i)` stays in front (`(?i)^(?:web)$`), the one place both
+    RE2 and Python accept it. Idempotent."""
+    flags, body = ("(?i)", rx[4:]) if rx.startswith("(?i)") else ("", rx)
+    return rx if body.startswith("^(?:") and body.endswith(")$") else f"{flags}^(?:{body})$"
+
+
+_REGEX_MATCHER = re.compile(r'(=~|!~)(\s*)"((?:[^"\\]|\\.)*)"')
+
+
+def anchor_regexes(expr):
+    """`expr` with every `=~"..."` / `!~"..."` literal anchored, for PromQL written by hand (mapping templates)."""
+    return _REGEX_MATCHER.sub(lambda m: f'{m.group(1)}{m.group(2)}"{anchored(m.group(3))}"', expr)
+
+
 def matches_any_value(value):
     """True for a wildcard that every value matches (`*`, `**`): a filter on it only asks that the label exists."""
     return bool(value) and not value.strip("*")

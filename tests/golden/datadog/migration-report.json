@@ -109,7 +109,7 @@
           "queries": [
             {
               "source": "logs: status:error env:$env.value -\"health check\"",
-              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\", $env}[$__interval]))"
+              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", $env}[$__interval]))"
             }
           ],
           "panel_id": "error-logs-by-service"
@@ -224,7 +224,7 @@
           "queries": [
             {
               "source": "q  where q = service:checkout @http.status_code:2*",
-              "promql": "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"2.*\"}[$__range])))"
+              "promql": "1e9 * histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.duration\", service_name=\"checkout\", http_response_status_code=~\"^(?:2.*)$\"}[$__range])))"
             }
           ],
           "panel_id": "checkout-p95-spans"
@@ -250,7 +250,7 @@
           "queries": [
             {
               "source": "avg:system.mem.pct_usable{kube_cluster_name:edge-1} by {host}",
-              "promql": "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"free|cached|buffered\", k8s_cluster_name=~\"(?i)edge-1\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)edge-1\"}))"
+              "promql": "avg by (host_name) (sum by (host_name) ({otel_metric_name=\"system.memory.usage\", system_memory_state=~\"^(?:free|cached|buffered)$\", k8s_cluster_name=~\"(?i)^(?:edge-1)$\"}) / sum by (host_name) ({otel_metric_name=\"system.memory.usage\", k8s_cluster_name=~\"(?i)^(?:edge-1)$\"}))"
             }
           ],
           "panel_id": "usable-memory"
@@ -264,7 +264,7 @@
           "queries": [
             {
               "source": "sum:system.net.bytes_rcvd{kube_cluster_name:edge-1,!host:canary-*} by {host}",
-              "promql": "sum by (host_name) (rate({otel_metric_name=\"system.network.io\", system_network_direction=\"receive\", k8s_cluster_name=~\"(?i)edge-1\", host_name!~\"canary-.*\"}[$__interval]))"
+              "promql": "sum by (host_name) (rate({otel_metric_name=\"system.network.io\", system_network_direction=\"receive\", k8s_cluster_name=~\"(?i)^(?:edge-1)$\", host_name!~\"^(?:canary-.*)$\"}[$__interval]))"
             }
           ],
           "panel_id": "network-in-bytes-s"
@@ -400,7 +400,7 @@
       "query": "logs(\"service:checkout status:error -\\\"health check\\\"\").index(\"*\").rollup(\"count\").by(\"service\").last(\"15m\") > 100",
       "status": "translated",
       "notes": [],
-      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"ERROR|FATAL\", otel_log_body!~\"(?i).*health check.*\"}[15m])) > $__threshold",
+      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m])) > $__threshold",
       "channels": [
         {
           "handle": "@webhook-incident-bot",
