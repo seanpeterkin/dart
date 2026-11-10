@@ -48,7 +48,7 @@ Channels: `@webhook-incident-bot`
 Datadog (query alert): `percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5`  
 Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold`  
 Channels: `@teams-checkout-channel`
-- read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead
+- read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics
 
 ### ✅ Order volume drop
 Datadog (query alert): `pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50`  
@@ -111,8 +111,8 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 |---|---|---|---|
 | Host CPU and load | timeseries | ✅  |  |
 | Order conversion % | query_value | 🟡  | ratio over the whole window shown as the mean of per-interval ratios |
-| Top endpoints by hits | toplist | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
-| p95 latency by service | query_table | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
+| Top endpoints by hits | toplist | ✅  | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
+| p95 latency by service | query_table | ✅  | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | Request duration | heatmap | 🟡  | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
 | Error logs by service | timeseries | ✅  |  |
@@ -169,7 +169,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 |---|---|---|---|
 | Usable memory % | timeseries | ✅  |  |
 | Network in (bytes/s) | timeseries | ✅  |  |
-| Error ratio | query_value | ✅  | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
+| Error ratio | query_value | ✅  | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | Queue depth change | change | 🟡  | change widget shown as a table of current values |
 | Free Text | free_text | ✅  |  |
 | Iframe | iframe | 🔴  | iframes are not supported in Dash0 dashboards |

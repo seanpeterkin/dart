@@ -824,10 +824,10 @@ def _translate_apm(mq, agg, mods, ctx):
 
     SERVER operations whose filters and groups exist on dash0.spans.red are read from it: like Datadog's
     trace metrics it is computed from every span before sampling. Anything else (client operations,
-    unmapped operations, other attributes) reads the sampled span metrics and says so. With
-    `apm_unsampled: true` nothing samples spans, so every operation reads the stored span metrics: with
-    sampling off, a live org measured dash0.spans equal to Datadog's hits and the app's own request count
-    (860, 860, 861) while dash0.spans.red read 783."""
+    unmapped operations, other attributes) reads the sampled span metrics and says so. Server operations
+    always read dash0.spans.red, so migrated rules agree with Dash0's own service views (Dash0 leaves some
+    spans out of it by design, so it can sit a few percent below Datadog's hits). `apm_unsampled: true`
+    only says the stored spans the other translations read are complete."""
     m = re.match(r"^trace\.(.+?)(\.(hits|errors|duration|apdex|hits\.by_http_status|errors\.by_http_status))?$", mq.metric)
     op, suffix = m.group(1), (m.group(3) or "")
     operation = ctx.mapping.apm_operation(op)
@@ -843,17 +843,12 @@ def _translate_apm(mq, agg, mods, ctx):
         raise Untranslatable(f"APM metric `{mq.metric}` ({suffix}) has no Dash0 equivalent")
     if suffix.startswith("errors"):
         extra.append('otel_span_status_code="ERROR"')
-    unsampled = ctx.mapping.apm_unsampled()
-    red = not unsampled and kind_filter == "SERVER" and \
-        _red_compatible(selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra), groups)
+    red = kind_filter == "SERVER" and _red_compatible(selectors(SPAN_LATENCY_METRIC, mq, ctx, "apm", extra), groups)
     if red:
-        ctx.notes.append("read from `dash0.spans.red`, which Dash0 computes from every span it receives before "
-                         "its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your "
-                         "spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead")
-    elif unsampled:
-        ctx.notes.append("read from the spans Dash0 stores (`dash0.spans`), since the mapping sets "
-                         "`apm_unsampled: true`")
-    else:
+        ctx.notes.append("read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which "
+                         "Dash0 computes from every span it receives before its sampling rules, as Datadog "
+                         "computes `trace.*` metrics")
+    elif not ctx.mapping.apm_unsampled():
         ctx.approx(SAMPLING_NOTE)
     w = ctx.window
     if suffix in ("hits", "errors", "hits.by_http_status", "errors.by_http_status"):

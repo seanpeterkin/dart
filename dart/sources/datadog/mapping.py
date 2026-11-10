@@ -15,8 +15,9 @@ Override any of it with --mapping my-mapping.yaml (same structure as DEFAULTS). 
   * `metric_tags: {metric: {tag: attribute or {attribute, values}}}` overrides `tags` for one metric
   * an `apm_operations` entry can be {kind: SERVER, filters: {label: value}} ("~" prefix = regex), so
     trace.<operation>.* selects that operation's spans instead of every span of the service
-  * `apm_unsampled: true` says nothing samples spans (SDK, Collector or Dash0 sampling rules), so trace.*
-    reads the stored spans (`dash0.spans`), which then count every span
+  * `apm_unsampled: true` says nothing samples spans (SDK, Collector or Dash0 sampling rules), so the
+    trace.* translations that read stored spans (client operations, attributes dash0.spans.red lacks) are
+    exact; server operations always read dash0.spans.red
 """
 import copy
 import re
@@ -96,7 +97,7 @@ DEFAULTS = {
                               "otel_span_kind", "otel_span_status_code"],
     # tag -> attribute for one metric only, e.g. a CloudWatch dimension that means something else elsewhere
     "metric_tags": {},
-    # true when every span reaches Dash0 unsampled: trace.* counts then match Datadog's
+    # true when every span reaches Dash0 unsampled: trace.* translations that read stored spans are exact
     "apm_unsampled": False,
     "log_status": {
         "error": "~ERROR|FATAL",
