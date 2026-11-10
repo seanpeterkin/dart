@@ -69,9 +69,19 @@ def _group_children(d):
 _VAR_REF = re.compile(r"(?:@?[\w.\-]+:)?\$([A-Za-z_]\w*)(?:\.value)?\b")
 
 
-def _without_undeclared_variables(w, declared):
+def _with_prefix(tv):
+    """A free-form variable (no `prefix`) holds a whole `key:value` tag. With such a default it is a variable
+    on that key; without one Dash0 has no equivalent (see _without_undeclared_variables)."""
+    if tv.get("prefix") or not isinstance(tv.get("default"), str) or ":" not in tv["default"]:
+        return tv
+    key, value = tv["default"].split(":", 1)
+    return {**tv, "prefix": key.strip(), "default": value.strip()}
+
+
+def _without_undeclared_variables(w, declared, free_form=()):
     """A widget whose queries reference `$nope`, a variable the dashboard does not define, with that filter
-    removed and a note. Left in, it would be invalid PromQL; Datadog itself has no value for it."""
+    removed and a note. Left in, it would be invalid PromQL; Datadog itself has no value for it. A free-form
+    variable without a `key:value` default has no Dash0 equivalent and is removed the same way."""
     d = w.get("definition") if isinstance(w.get("definition"), dict) else {}
     if not d or "requests" not in d and d.get("type") != "group":
         return w
@@ -88,10 +98,16 @@ def _without_undeclared_variables(w, declared):
     requests = json.loads(_VAR_REF.sub(drop, json.dumps(d["requests"])))
     if not missing:
         return w
-    note = ", ".join(f"`${n}`" for n in sorted(missing))
-    return {**w, "definition": {**d, "requests": requests},
-            "_dart_notes": list(w.get("_dart_notes") or []) +
-            [f"{note} is not a variable of this dashboard; its filter was removed, so the panel is unfiltered there"]}
+    notes = []
+    undefined = ", ".join(f"`${n}`" for n in sorted(missing - set(free_form)))
+    if undefined:
+        notes.append(f"{undefined} is not a variable of this dashboard; its filter was removed, so the panel is "
+                     "unfiltered there")
+    free = ", ".join(f"`${n}`" for n in sorted(missing & set(free_form)))
+    if free:
+        notes.append(f"{free} is a free-form variable (a whole `key:value` tag, no default to take the key from); "
+                     "Dash0 filter variables filter one attribute, so its filter was removed")
+    return {**w, "definition": {**d, "requests": requests}, "_dart_notes": list(w.get("_dart_notes") or []) + notes}
 
 _IDENT = re.compile(r"[A-Za-z_]\w*")
 
@@ -150,7 +166,10 @@ class DashboardConverter:
 
     def _convert(self, dd):
         self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
-        tvars = [tv for tv in dd.get("template_variables") or [] if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
+        tvars = [_with_prefix(tv) for tv in dd.get("template_variables") or []
+                 if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
+        free_form = {tv["name"] for tv in tvars if not tv.get("prefix")}
+        tvars = [tv for tv in tvars if tv.get("prefix")]
         widgets = dd.get("widgets") if isinstance(dd.get("widgets"), list) else []
         for i, w in enumerate(widgets):
             if not isinstance(w, dict):
@@ -159,7 +178,7 @@ class DashboardConverter:
         dd = {**dd, "template_variables": tvars, "widgets": [w for w in widgets if isinstance(w, dict)]}
         dd, tvars = _identifier_variables(dd, tvars)
         self.template_vars = {tv["name"]: tv for tv in tvars}
-        dd = {**dd, "widgets": [_without_undeclared_variables(w, self.template_vars) for w in dd["widgets"]]}
+        dd = {**dd, "widgets": [_without_undeclared_variables(w, self.template_vars, free_form) for w in dd["widgets"]]}
         free = dd.get("layout_type") == "free"
         top_items = []
         auto = assets.AutoLayout()

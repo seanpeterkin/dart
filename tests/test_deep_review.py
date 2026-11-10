@@ -480,6 +480,19 @@ class RobustnessFixesTest(unittest.TestCase):
         self.assertEqual(widgets[0]["status"], "approximated")
         self.assertIn("`$nope` is not a variable", notes(widgets[0]))
 
+    def test_free_form_variables(self):
+        """A variable without a prefix holds a whole tag; it became an `is_set` filter on an attribute literally
+        named after the variable, which empties every panel using it."""
+        w = [{"definition": {"type": "timeseries", "title": "w", "requests": [{"q": "avg:x.gauge{$scope}"}]}}]
+        doc, widgets = self.dash(w, [{"name": "scope", "default": "env:prod"}])
+        spec = doc["spec"]["variables"][0]["spec"]
+        self.assertEqual((spec["attributeKey"], spec["values"]), ("deployment.environment.name", ["prod"]))
+        self.assertIn("$scope", widgets[0]["queries"][0]["promql"])
+        doc, widgets = self.dash(w, [{"name": "scope", "default": "*"}])
+        self.assertEqual(doc["spec"].get("variables", []), [])
+        self.assertNotIn("$scope", widgets[0]["queries"][0]["promql"])
+        self.assertIn("free-form variable", notes(widgets[0]))
+
     def test_log_group_by_object_form(self):
         q = {"data_source": "logs", "name": "q", "indexes": ["*"], "search": {"query": "service:web"},
              "compute": {"aggregation": "count"}, "group_by": {"fields": ["service"], "limit": 10}}
