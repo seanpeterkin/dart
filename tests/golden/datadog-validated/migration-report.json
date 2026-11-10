@@ -14,13 +14,13 @@
           "queries": [
             {
               "source": "avg:system.cpu.user{$env} by {host}",
-              "promql": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env})",
-              "validate": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})"
+              "promql": "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env}[$__interval]))",
+              "validate": "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m]))"
             },
             {
               "source": "avg:system.load.1{$env}",
-              "promql": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", $env})",
-              "validate": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})"
+              "promql": "avg (avg_over_time({otel_metric_name=\"system.cpu.load_average.1m\", $env}[$__interval]))",
+              "validate": "avg (avg_over_time({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"}[5m]))"
             }
           ],
           "panel_id": "host-cpu-and-load"
@@ -474,10 +474,10 @@
       "notes": [
         "`anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human"
       ],
-      "promql": "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m])) >= $__threshold",
+      "promql": "avg_over_time((avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[1m])))[15m:1m]) >= $__threshold",
       "channels": [],
       "file": "checkout-latency-anomaly.yaml",
-      "promql_validate": "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m]))"
+      "promql_validate": "avg_over_time((avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[1m])))[15m:1m])"
     },
     {
       "name": "Payment duration (log measure)",
@@ -843,15 +843,15 @@
     }
   },
   "validation": {
-    "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"})": {
+    "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m]))": {
+      "result": "data",
+      "series": 3,
+      "error": null
+    },
+    "avg (avg_over_time({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"}[5m]))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
-    },
-    "avg ({otel_metric_name=\"system.cpu.load_average.1m\", deployment_environment_name=\"prod\"})": {
-      "result": "empty",
-      "series": 0,
-      "error": null
     },
     "((100) * (sum (increase({otel_metric_name=\"checkout.orders.count\", deployment_environment_name=\"prod\"}[5m])))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[5m])))": {
       "result": "error",
@@ -919,11 +919,6 @@
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", deployment_environment_name=\"prod\"}[5m]))": {
-      "result": "data",
-      "series": 3,
-      "error": null
-    },
     "(sum (increase({otel_metric_name=\"checkout.errors.count\", deployment_environment_name=\"prod\"}[4h]))) / (sum (increase({otel_metric_name=\"checkout.requests.count\", deployment_environment_name=\"prod\"}[4h])))": {
       "result": "data",
       "series": 3,
@@ -944,10 +939,10 @@
       "series": 3,
       "error": null
     },
-    "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m]))": {
-      "result": "empty",
+    "avg_over_time((avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[1m])))[15m:1m])": {
+      "result": "error",
       "series": 0,
-      "error": null
+      "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
     "sum by (dash0_operation_name) (increase({otel_metric_name=\"dash0.spans\", service_name=\"checkout\", deployment_environment_name=\"prod\", otel_span_status_code=\"ERROR\"}[5m]))": {
       "result": "empty",

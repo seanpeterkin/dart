@@ -9,7 +9,7 @@
 
 Skipped: 1 browser test (Dash0 synthetic checks do not support browser tests yet).
 
-**Validated against Dash0:** 8 queries return data, 4 parse but return no data yet, 10 rejected.
+**Validated against Dash0:** 8 queries return data, 2 parse but return no data yet, 11 rejected.
 
 Legend: ✅ same semantics · 🟡 works, small semantic difference noted · 🔴 placeholder created, a human should finish it
 
@@ -59,7 +59,7 @@ Channels: `@slack-ops-alerts`
 
 ### 🔴 Checkout latency anomaly
 Datadog (query alert): `avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1`  
-Dash0: `avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[15m])) >= $__threshold` · ∅ no data yet
+Dash0: `avg_over_time((avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[1m])))[15m:1m]) >= $__threshold` · ✖ bad_data: 1:2: parse error: unexpected identifier
 - `anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human
 
 ### 🔴 Payment duration (log measure)
@@ -111,7 +111,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 ### Checkout Service Overview  →  `dashboards/checkout-service-overview.yaml`
 | Widget | Type | Status | Notes |
 |---|---|---|---|
-| Host CPU and load | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier · ∅ no data yet |  |
+| Host CPU and load | timeseries | ✅ · ✔ returns data · ✖ bad_data: 1:2: parse error: unexpected identifier |  |
 | Order conversion % | query_value | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | ratio over the whole window shown as the mean of per-interval ratios |
 | Top endpoints by hits | toplist | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | p95 latency by service | query_table | ✅ · ✔ returns data (checked without $service) · ✖ bad_data: 1:2: parse error: unexpected identifier (checked without $service) | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
@@ -132,10 +132,10 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 
 - **Host CPU and load**  
   Datadog: `avg:system.cpu.user{$env} by {host}`  
-  Dash0: `100 * avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env})`
+  Dash0: `100 * avg by (host_name) (avg_over_time({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env}[$__interval]))`
 - **Host CPU and load**  
   Datadog: `avg:system.load.1{$env}`  
-  Dash0: `avg ({otel_metric_name="system.cpu.load_average.1m", $env})`
+  Dash0: `avg (avg_over_time({otel_metric_name="system.cpu.load_average.1m", $env}[$__interval]))`
 - **Order conversion %**  
   Datadog: `100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()`  
   Dash0: `((100) * (sum (increase({otel_metric_name="checkout.orders.count", $env}[$__interval])))) / (sum (increase({otel_metric_name="checkout.requests.count", $env}[$__interval])))`

@@ -1,6 +1,7 @@
 """Log filters for Dash0, built from vendor-neutral search terms.
 
-A source parses its own search syntax into terms: (attribute key, "is" | "is_not", [values]).
+A source parses its own search syntax into terms: (attribute key, "is" | "is_not", [values]), or
+(key, "matches" | "not_matches", [RE2 regexes]) for what wildcards cannot say (numeric ranges).
 Values may contain `*` / `?` wildcards (LogTable filters also take "exists" / "not_exists" terms and
 let the source say whether `?` is a wildcard). The key `otel.log.body` means a full-text match on
 the log body. These helpers turn terms into:
@@ -21,7 +22,10 @@ def promql_matchers(terms):
     out = []
     for key, op, vals in terms:
         lab = to_label(key)
-        if key == BODY:
+        if op in ("matches", "not_matches"):
+            rx = vals[0] if len(vals) == 1 else "|".join(f"(?:{v})" for v in vals)
+            out.append(f'{lab}{"!~" if op == "not_matches" else "=~"}{quote(anchored(rx))}')
+        elif key == BODY:
             alt = wildcard_regex(vals[0]) if len(vals) == 1 else "(?:" + "|".join(map(wildcard_regex, vals)) + ")"
             out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote(anchored("(?i).*" + alt + ".*"))}')
         elif "*" in vals:
@@ -38,6 +42,44 @@ def logs_selector(terms, extra=None):
     parts = ['otel_metric_name="dash0.logs"'] + promql_matchers(terms) + list(extra or [])
     return "{" + ", ".join(parts) + "}"
 
+
+def _same_length(lo, hi):
+    """Patterns for the decimal strings lo..hi of one length (lo <= hi)."""
+    if not lo:
+        return [""]
+    if lo[0] == hi[0]:
+        return [lo[0] + p for p in _same_length(lo[1:], hi[1:])]
+    rest = len(lo) - 1
+    any_rest = "[0-9]" * 1 if rest == 1 else (f"[0-9]{{{rest}}}" if rest else "")
+    out, first, last = [], int(lo[0]), int(hi[0])
+    if lo[1:] != "0" * rest:
+        out += [lo[0] + p for p in _same_length(lo[1:], "9" * rest)]
+        first += 1
+    tail = []
+    if hi[1:] != "9" * rest:
+        tail = [hi[0] + p for p in _same_length("0" * rest, hi[1:])]
+        last -= 1
+    if first <= last:
+        out.append((str(first) if first == last else f"[{first}-{last}]") + any_rest)
+    return out + tail
+
+
+def int_range_regex(lo, hi=None):
+    """Non-negative integers lo..hi (hi None: no upper bound) -> an RE2 alternation that matches exactly their
+    decimal forms (no leading zeros, no sign). Empty when the range is empty."""
+    lo = max(lo, 0)
+    if hi is not None and lo > hi:
+        return ""
+    parts = []
+    top = hi if hi is not None else 10 ** len(str(lo)) - 1
+    n = lo
+    while n <= top:
+        end = min(top, 10 ** len(str(n)) - 1)
+        parts += _same_length(str(n), str(end))
+        n = end + 1
+    if hi is None:
+        parts.append(f"[1-9][0-9]{{{len(str(lo))},}}")
+    return "|".join(parts)
 
 # ------------------------------------------------------------------ LogTable panels
 # The report shows a LogTable's filters where other panels show PromQL; core.validate skips these.
@@ -79,6 +121,10 @@ def logtable_filters(terms, notes, *, q_wildcard):
             if vals:
                 raise ValueError(f"`{op}` filter on `{key}` takes no values")
             filters.append({"key": key, "operator": "is_set" if op == "exists" else "is_not_set"})
+            continue
+        if op in ("matches", "not_matches") and vals:
+            rx = vals[0] if len(vals) == 1 else "|".join(f"(?:{v})" for v in vals)
+            filters.append({"key": key, "operator": _WILDCARD_OPS["regex"][op == "not_matches"], "value": anchored(rx)})
             continue
         if op not in ("is", "is_not") or not vals:
             raise ValueError(f"`{key}` {op} {list(vals)} is not expressible as a log table filter")

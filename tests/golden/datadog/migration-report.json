@@ -14,11 +14,11 @@
           "queries": [
             {
               "source": "avg:system.cpu.user{$env} by {host}",
-              "promql": "100 * avg by (host_name) ({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env})"
+              "promql": "100 * avg by (host_name) (avg_over_time({otel_metric_name=\"system.cpu.utilization\", cpu_mode=\"user\", $env}[$__interval]))"
             },
             {
               "source": "avg:system.load.1{$env}",
-              "promql": "avg ({otel_metric_name=\"system.cpu.load_average.1m\", $env})"
+              "promql": "avg (avg_over_time({otel_metric_name=\"system.cpu.load_average.1m\", $env}[$__interval]))"
             }
           ],
           "panel_id": "host-cpu-and-load"
@@ -455,7 +455,7 @@
       "notes": [
         "`anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human"
       ],
-      "promql": "avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[15m])) >= $__threshold",
+      "promql": "avg_over_time((avg (avg_over_time({otel_metric_name=\"checkout.queue.depth\", deployment_environment_name=\"prod\"}[1m])))[15m:1m]) >= $__threshold",
       "channels": [],
       "file": "checkout-latency-anomaly.yaml"
     },

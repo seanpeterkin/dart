@@ -76,9 +76,10 @@ def convert_message(msg, mapping, warning=None, kind="otel", metric=None):
 
 
 class MonitorConverter:
-    def __init__(self, mapping, metric_types, source):
+    def __init__(self, mapping, metric_types, source, metric_units=None):
         self.mapping = mapping
         self.metric_types = metric_types
+        self.metric_units = metric_units or {}
         self.source = source
 
     def convert(self, mon):
@@ -176,8 +177,9 @@ class MonitorConverter:
 
     def _metric_expr(self, text, tagg, win, offset=""):
         ctx = dq.Ctx(mapping=self.mapping, mode="monitor", window=win,
-                     time_agg=None if tagg == "percentile" else tagg, metric_types=self.metric_types, offset=offset)
-        pq = dq.translate(dq.parse(text), ctx)
+                     time_agg=None if tagg == "percentile" else tagg, metric_types=self.metric_types,
+                     metric_units=self.metric_units, offset=offset)
+        pq = dq.translate_monitor(dq.parse(text), ctx)
         if pq.scalar:
             raise dq.TranslationError("the query has no metric")
         return pq.expr, ctx.notes, ctx.status

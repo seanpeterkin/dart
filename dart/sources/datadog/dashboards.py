@@ -72,9 +72,10 @@ def _identifier_variables(dd, tvars):
     return {**dd, "widgets": widgets, "template_variables": tvars}, tvars
 
 class DashboardConverter:
-    def __init__(self, mapping, metric_types, source):
+    def __init__(self, mapping, metric_types, source, metric_units=None):
         self.mapping = mapping
         self.metric_types = metric_types
+        self.metric_units = metric_units or {}
         self.source = source
 
     # ------------------------------------------------------------------ public
@@ -236,7 +237,8 @@ class DashboardConverter:
 
     # ------------------------------------------------------------------- queries
     def _ctx(self):
-        return dq.Ctx(mapping=self.mapping, mode="dashboard", window="$__interval", metric_types=self.metric_types)
+        return dq.Ctx(mapping=self.mapping, mode="dashboard", window="$__interval", metric_types=self.metric_types,
+                      metric_units=self.metric_units)
 
     def _requests(self, d, entry, wtype):
         out = []
