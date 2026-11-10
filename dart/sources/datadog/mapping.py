@@ -24,7 +24,7 @@ import re
 
 import yaml
 
-from ...core.promql import quote, to_label  # noqa: F401  (to_label is re-exported for this source's modules)
+from ...core.promql import anchored, quote, to_label  # noqa: F401  (to_label is re-exported for this source's modules)
 
 DEFAULTS = {
     # DD tag -> OTel attribute key
@@ -135,7 +135,7 @@ def _value_mapper(values):
 
 def _filters(spec):
     """{label or attribute: value} ("~" prefix = regex) -> PromQL matchers."""
-    return [f'{to_label(k)}=~{quote(str(v)[1:])}' if str(v).startswith("~") else f'{to_label(k)}={quote(str(v))}'
+    return [f'{to_label(k)}=~{quote(anchored(str(v)[1:]))}' if str(v).startswith("~") else f'{to_label(k)}={quote(str(v))}'
             for k, v in (spec or {}).items()]
 
 

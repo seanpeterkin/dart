@@ -61,7 +61,7 @@ class ThresholdBindingTest(unittest.TestCase):
         self.assertEqual(doc["spec"]["groups"][0]["rules"][0]["expr"], entry["promql"])
 
     def test_with_threshold_leaves_simple_expressions_alone(self):
-        self.assertEqual(with_threshold('sum by (a) (rate({b=~"c|d"}[5m]))', ">"), 'sum by (a) (rate({b=~"c|d"}[5m])) > $__threshold')
+        self.assertEqual(with_threshold('sum by (a) (rate({b=~"^(?:c|d)$"}[5m]))', ">"), 'sum by (a) (rate({b=~"^(?:c|d)$"}[5m])) > $__threshold')
         self.assertEqual(with_threshold("100 * (a - b) / b", "<"), "100 * (a - b) / b < $__threshold")
         self.assertEqual(with_threshold("a unless b", ">"), "(a unless b) > $__threshold")
         self.assertEqual(with_threshold("count(x < 50) or vector(0)", ">="), "(count(x < 50) or vector(0)) >= $__threshold")
@@ -83,19 +83,19 @@ class BooleanScopeTest(unittest.TestCase):
 
     def test_same_key_or_inside_and(self):
         self.assertEqual(self.sel("env:prod AND (role:web OR role:api)"),
-                         '{otel_metric_name="m", deployment_environment_name="prod", role=~"(?i)(?:web|api)"}')
+                         '{otel_metric_name="m", deployment_environment_name="prod", role=~"(?i)^(?:(?:web|api))$"}')
 
     def test_same_key_or(self):
         self.assertEqual(self.sel("env:prod OR env:staging"),
-                         '{otel_metric_name="m", deployment_environment_name=~"prod|staging"}')
+                         '{otel_metric_name="m", deployment_environment_name=~"^(?:prod|staging)$"}')
 
     def test_not_of_same_key_or(self):
         self.assertEqual(self.sel("env:prod AND NOT (role:web OR role:api)"),
-                         '{otel_metric_name="m", deployment_environment_name="prod", role!~"(?i)(?:web|api)"}')
+                         '{otel_metric_name="m", deployment_environment_name="prod", role!~"(?i)^(?:(?:web|api))$"}')
 
     def test_commas_and_and_mix(self):
         self.assertEqual(self.sel("env:prod,$host AND role:web"),
-                         '{otel_metric_name="m", deployment_environment_name="prod", $host, role=~"(?i)web"}')
+                         '{otel_metric_name="m", deployment_environment_name="prod", $host, role=~"(?i)^(?:web)$"}')
 
     def test_plain_comma_scopes_unchanged(self):
         self.assertEqual(dq.split_filters("env:prod,!host:canary-*,$env"), ["env:prod", "!host:canary-*", "$env"])
@@ -113,7 +113,7 @@ class BooleanScopeTest(unittest.TestCase):
         self.assertEqual(entry["status"], "translated")
         self.assertEqual(entry["promql"], 'avg ((avg_over_time({otel_metric_name="shop.queue.depth", '
                          'deployment_environment_name="prod"}[5m]) or avg_over_time({otel_metric_name="shop.queue.depth", '
-                         'role=~"(?i)web"}[5m]))) > $__threshold')
+                         'role=~"(?i)^(?:web)$"}[5m]))) > $__threshold')
 
 
 class MetricMetadataTest(unittest.TestCase):
@@ -236,9 +236,9 @@ class TranslatorUnitTest(unittest.TestCase):
     def test_translate_filter(self):
         ctx = dq.Ctx(mapping=M)
         self.assertEqual(dq.translate_filter("service:web", ctx), ['service_name="web"'])
-        self.assertEqual(dq.translate_filter("!host:canary-*", ctx), ['host_name!~"canary-.*"'])
+        self.assertEqual(dq.translate_filter("!host:canary-*", ctx), ['host_name!~"^(?:canary-.*)$"'])
         self.assertEqual(dq.translate_filter("$env", ctx), ["$env"])
-        self.assertEqual(dq.translate_filter("sku:SKU-1", ctx), ['sku=~"(?i)SKU-1"'])
+        self.assertEqual(dq.translate_filter("sku:SKU-1", ctx), ['sku=~"(?i)^(?:SKU-1)$"'])
 
     def test_tag_exists_filter_is_a_non_empty_check(self):
         """`tag:*` keeps only series that have the tag; `=~".*"` would also match series without it."""
@@ -249,9 +249,9 @@ class TranslatorUnitTest(unittest.TestCase):
             "team NOT IN (*, web)": ['team=""'], "team:(* OR web)": ['team!=""'],
             "!team:(* OR web)": ['team=""'], "resource_name:*": ['resource_name!=""'],
             # a wildcard with any literal still needs the regex, and plain values stay as they were
-            "team:pay*": ['team=~"(?i)pay.*"'], "!team:*pay*": ['team!~"(?i).*pay.*"'],
-            "team:?": ['team=~"."'], "team IN (web, api)": ['team=~"(?i)(?:web|api)"'],
-            "team:web": ['team=~"(?i)web"'], "host:canary-1": ['host_name="canary-1"'],
+            "team:pay*": ['team=~"(?i)^(?:pay.*)$"'], "!team:*pay*": ['team!~"(?i)^(?:.*pay.*)$"'],
+            "team:?": ['team=~"^(?:.)$"'], "team IN (web, api)": ['team=~"(?i)^(?:(?:web|api))$"'],
+            "team:web": ['team=~"(?i)^(?:web)$"'], "host:canary-1": ['host_name="canary-1"'],
         }
         for term, want in cases.items():
             with self.subTest(term=term):

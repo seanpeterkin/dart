@@ -100,20 +100,20 @@ class ScopeTest(unittest.TestCase):
 
     def test_wildcards_among_terms(self):
         doc, e = convert("avg(last_5m):avg:x.gauge{*,*,*,$env,$pod_name,kube_namespace:default} > 1")
-        self.assertIn('{otel_metric_name="x.gauge", $env, $pod_name, k8s_namespace_name=~"(?i)default"}', e["promql"])
+        self.assertIn('{otel_metric_name="x.gauge", $env, $pod_name, k8s_namespace_name=~"(?i)^(?:default)$"}', e["promql"])
 
     def test_or_of_conjunctions(self):
         doc, e = convert("avg(last_5m):avg:x.gauge{$env AND ((service:a AND resource_name:x) OR "
                          "(service:b AND resource_name:y))} > 1")
         self.assertEqual(e["status"], "translated")
-        self.assertIn('(avg_over_time({otel_metric_name="x.gauge", $env, service_name="a", resource_name=~"(?i)x"}[5m]) or '
-                      'avg_over_time({otel_metric_name="x.gauge", $env, service_name="b", resource_name=~"(?i)y"}[5m]))',
+        self.assertIn('(avg_over_time({otel_metric_name="x.gauge", $env, service_name="a", resource_name=~"(?i)^(?:x)$"}[5m]) or '
+                      'avg_over_time({otel_metric_name="x.gauge", $env, service_name="b", resource_name=~"(?i)^(?:y)$"}[5m]))',
                       e["promql"])
 
     def test_cross_tag_or_counts_each_series_once(self):
         doc, e = convert("sum(last_5m):sum:x.count{service:w OR peer.service:w}.as_count() > 1")
         self.assertEqual(e["promql"], 'sum ((increase({otel_metric_name="x.count", service_name="w"}[5m]) or '
-                                      'increase({otel_metric_name="x.count", peer_service=~"(?i)w"}[5m]))) > $__threshold')
+                                      'increase({otel_metric_name="x.count", peer_service=~"(?i)^(?:w)$"}[5m]))) > $__threshold')
 
     def test_de_morgan_and_same_key_merge(self):
         self.assertEqual(dq.split_scope("NOT (env:prod AND role:web)"), [["!env:prod"], ["!role:web"]])
@@ -149,9 +149,9 @@ log_fields:
                          mtype="log alert")
         self.assertIn('k8s_cluster_name="as-ue2-prod"', e["promql"])
         doc, e = convert("avg(last_5m):avg:x.gauge{env IN (production, staging)} > 1", m)
-        self.assertIn('k8s_cluster_name=~"(?i)(?:as-ue2-prod|staging)"', e["promql"])   # `staging` is unmapped
+        self.assertIn('k8s_cluster_name=~"(?i)^(?:(?:as-ue2-prod|staging))$"', e["promql"])   # `staging` is unmapped
         doc, e = convert("avg(last_5m):avg:x.gauge{env IN (production)} > 1", m)
-        self.assertIn('k8s_cluster_name=~"as-ue2-prod"', e["promql"])                    # mapped: exact
+        self.assertIn('k8s_cluster_name=~"^(?:as-ue2-prod)$"', e["promql"])                    # mapped: exact
 
     def test_dashboard_variable_default(self):
         doc, _ = DashboardConverter(mapping(self.M), TYPES, SOURCE.info).convert(
@@ -172,9 +172,9 @@ metric_tags:
 """)
         _, kafka = convert("avg(last_5m):avg:kafka.bytes{cluster_name:main} by {cluster_name} > 1", m)
         _, msk = convert("avg(last_5m):avg:msk.bytes{cluster_name:main} by {cluster_name} > 1", m)
-        self.assertIn('kafka_cluster_alias=~"(?i)main"', kafka["promql"])
+        self.assertIn('kafka_cluster_alias=~"(?i)^(?:main)$"', kafka["promql"])
         self.assertIn("by (kafka_cluster_alias)", kafka["promql"])
-        self.assertIn('aws_msk_cluster_name=~"(?i)main"', msk["promql"])
+        self.assertIn('aws_msk_cluster_name=~"(?i)^(?:main)$"', msk["promql"])
         self.assertIn("by (aws_msk_cluster_name)", msk["promql"])
 
 
@@ -188,7 +188,7 @@ apm_operations:
 apm_unsampled: true
 """)
         doc, e = convert("sum(last_5m):sum:trace.rpc.handle.hits{service:a}.as_count() > 1", m)
-        self.assertIn('otel_span_kind="SERVER", rpc_system="grpc", dash0_operation_name=~"handle.*"', e["promql"])
+        self.assertIn('otel_span_kind="SERVER", rpc_system="grpc", dash0_operation_name=~"^(?:handle.*)$"', e["promql"])
         self.assertEqual(e["status"], "translated")
 
     def test_unknown_operation_and_sampling_are_flagged(self):

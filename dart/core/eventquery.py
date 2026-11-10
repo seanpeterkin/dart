@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Optional, Tuple
 
 from .logs import BODY, promql_matchers
-from .promql import quote, to_label, wildcard_regex
+from .promql import anchored, quote, to_label, wildcard_regex
 
 SIGNALS = ("spans", "span_events", "logs")
 FNS = ("count", "rate", "avg", "sum", "quantile", "error_ratio")
@@ -80,7 +80,7 @@ def _matchers(f, signal):
         return [f'{lab}{"!=" if neg else "="}{quote(f.values[0])}']
     else:
         rx = "|".join(_literal_q_regex(v) for v in f.values)
-    return [f'{lab}{"!~" if neg else "=~"}{quote(rx)}']
+    return [f'{lab}{"!~" if neg else "=~"}{quote(anchored(rx))}']
 
 
 def _selector(metric, filters, signal):

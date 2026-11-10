@@ -194,7 +194,7 @@ class FilterTest(unittest.TestCase):
         all_exprs = [e for p in panels(a) for e in exprs(p)]
         self.assertEqual(len(all_exprs), 3)
         for e in all_exprs:
-            self.assertIn('service_name=~"backend|web"', e)
+            self.assertIn('service_name=~"^(?:backend|web)$"', e)
         for r in rows:
             self.assertEqual(r["notes"].count(note), 1, r["notes"])
             self.assertEqual(r["status"], "approximated")
@@ -226,7 +226,7 @@ class FilterTest(unittest.TestCase):
             self.assertIn('deployment_environment_name="prod"', exprs(p)[0])
         self.assertEqual([r["status"] for r in rows], ["translated", "translated"])
         a, _ = convert(dash(wid(), environment=["prod", "staging"]))
-        self.assertIn('deployment_environment_name=~"prod|staging"', exprs(panels(a)[0])[0])
+        self.assertIn('deployment_environment_name=~"^(?:prod|staging)$"', exprs(panels(a)[0])[0])
 
     def test_errors_widget_counts_exception_span_events(self):
         a, rows = convert(dash(wid(widget_type="error-events")))

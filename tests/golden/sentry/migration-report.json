@@ -17,11 +17,11 @@
           "queries": [
             {
               "source": "count() | span.op:http.server",
-              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval]))"
             },
             {
               "source": "p95(span.duration) | span.op:http.server",
-              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", http_request_method!=\"\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval])))"
             }
           ],
           "panel_id": "requests-and-p95"
@@ -39,7 +39,7 @@
           "queries": [
             {
               "source": "p95(span.duration) | is_transaction:true by http.route",
-              "promql": "histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+              "promql": "histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval])))"
             }
           ],
           "panel_id": "latency-by-route"
@@ -57,7 +57,7 @@
           "queries": [
             {
               "source": "count() by error.type",
-              "promql": "sum by (exception_type) (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+              "promql": "sum by (exception_type) (increase({otel_metric_name=\"dash0.span.events\", otel_span_event_name=\"exception\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval]))"
             }
           ],
           "panel_id": "errors-by-type"
@@ -72,7 +72,7 @@
           "queries": [
             {
               "source": "p95(span.duration)",
-              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__range])))"
+              "promql": "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__range])))"
             }
           ],
           "panel_id": "p95-latency"
@@ -88,7 +88,7 @@
           "queries": [
             {
               "source": "epm()",
-              "promql": "60 * sum (rate({otel_metric_name=\"dash0.spans\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval]))"
+              "promql": "60 * sum (rate({otel_metric_name=\"dash0.spans\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval]))"
             }
           ],
           "panel_id": "throughput"
@@ -112,7 +112,7 @@
           "queries": [
             {
               "source": "avg(transaction.duration)",
-              "promql": "histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"backend|web\", deployment_environment_name=\"prod\"}[$__interval])))"
+              "promql": "histogram_avg(sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=~\"^(?:backend|web)$\", deployment_environment_name=\"prod\"}[$__interval])))"
             }
           ],
           "panel_id": "slow-transactions"
@@ -240,7 +240,7 @@
           "queries": [
             {
               "source": "count() | severity:[error,warning]",
-              "promql": "sum (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"ERROR|WARN\", deployment_environment_name=~\"prod|staging\"}[$__interval]))"
+              "promql": "sum (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|WARN)$\", deployment_environment_name=~\"^(?:prod|staging)$\"}[$__interval]))"
             }
           ],
           "panel_id": "log-volume"
@@ -256,7 +256,7 @@
           "queries": [
             {
               "source": "failure_rate()",
-              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"prod|staging\", otel_span_status_code=\"ERROR\"}[$__range])) / sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"prod|staging\"}[$__range]))"
+              "promql": "sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"^(?:prod|staging)$\", otel_span_status_code=\"ERROR\"}[$__range])) / sum (increase({otel_metric_name=\"dash0.spans\", deployment_environment_name=~\"^(?:prod|staging)$\"}[$__range]))"
             }
           ],
           "panel_id": "failure-rate"

@@ -1,10 +1,11 @@
 """Datadog dashboard JSON -> Dash0 Perses dashboard YAML."""
+import json
 import re
 
 from ...core import assets
 from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
-from ...core.promql import quote, to_label, wildcard_regex
+from ...core.promql import anchored, quote, to_label, wildcard_regex
 from . import ddquery as dq
 from . import spans
 from .logs import Untranslatable as LogsUntranslatable, logs_selectors, logtable_filters
@@ -40,6 +41,36 @@ def _top_limit(q, wtype):
     return limits[0] if limits else None
 
 
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+
+
+def _identifier_variables(dd, tvars):
+    """Datadog variable names may hold `-` and `.` (`Device-ID`, `device.ip`), which every query parser here
+    would split (`$Device-ID` read as `$Device` and a negated `ID`). Such variables get an identifier name
+    (`Device_ID`; the dashboard still shows `Device-ID`) and every `$Device-ID` / `$Device-ID.value` in the
+    dashboard is renamed to match, longest name first."""
+    taken = {tv["name"] for tv in tvars if _IDENT.fullmatch(tv["name"])}
+    renames = {}
+    for tv in tvars:
+        name = tv["name"]
+        if name in taken or name in renames or not name:
+            continue
+        base = re.sub(r"[^A-Za-z0-9_]", "_", name)
+        base = base if _IDENT.fullmatch(base) else f"v_{base}"
+        new, i = base, 2
+        while new in taken:
+            new, i = f"{base}_{i}", i + 1
+        taken.add(new)
+        renames[name] = new
+    if not renames:
+        return dd, tvars
+    ref = re.compile(r"\$(" + "|".join(re.escape(n) for n in sorted(renames, key=len, reverse=True)) +
+                     r")(?=\.value\b|[^\w.\-]|$)")
+    widgets = json.loads(ref.sub(lambda m: "$" + renames[m.group(1)], json.dumps(dd["widgets"])))
+    tvars = [{**tv, "name": renames[tv["name"]], "display_name": tv["name"]} if tv["name"] in renames else tv
+             for tv in tvars]
+    return {**dd, "widgets": widgets, "template_variables": tvars}, tvars
+
 class DashboardConverter:
     def __init__(self, mapping, metric_types, source):
         self.mapping = mapping
@@ -68,6 +99,7 @@ class DashboardConverter:
         self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
         tvars = [tv for tv in dd.get("template_variables") or [] if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
         dd = {**dd, "template_variables": tvars, "widgets": [w for w in dd.get("widgets") or [] if isinstance(w, dict)]}
+        dd, tvars = _identifier_variables(dd, tvars)
         self.template_vars = {tv["name"]: tv for tv in tvars}
         free = dd.get("layout_type") == "free"
         top_items = []
@@ -102,13 +134,13 @@ class DashboardConverter:
         label, val_map = self.mapping.tag(tag)
         defaults = [tv["default"]] if tv.get("default") else list(tv.get("defaults") or [])
         defaults = [val_map(v) for v in defaults if v and v != "*"]
-        spec = {"name": tv["name"], "attributeKey": attr, "display": {"name": tv["name"]}}
+        spec = {"name": tv["name"], "attributeKey": attr, "display": {"name": tv.get("display_name", tv["name"])}}
         # what --validate puts in place of `$name` (None: no default, so the query is checked unfiltered)
         self.variable_matchers[tv["name"]] = None
         if defaults:
             spec.update({"operator": "is" if len(defaults) == 1 else "is_one_of", "values": defaults})
             self.variable_matchers[tv["name"]] = (f"{label}={quote(defaults[0])}" if len(defaults) == 1 else
-                                                  f"{label}=~{quote('|'.join(wildcard_regex(v) for v in defaults))}")
+                                                  f"{label}=~{quote(anchored('|'.join(wildcard_regex(v) for v in defaults)))}")
         else:
             spec.update({"operator": "is_set", "values": []})
         return {"kind": "Dash0FilterVariable", "spec": spec}

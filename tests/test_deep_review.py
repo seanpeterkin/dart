@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -30,7 +31,7 @@ class ScopeTest(unittest.TestCase):
         hosts = " OR ".join(f"host:h{i}" for i in range(1, 18))
         _, e = convert(f"avg(last_5m):avg:x.gauge{{({hosts}) AND env:prod}} > 1")
         self.assertIn('deployment_environment_name="prod"', e["promql"])
-        self.assertIn('host_name=~"h1|h2|', e["promql"])
+        self.assertIn('host_name=~"^(?:h1|h2|', e["promql"])
         scope = " AND ".join(f"(a{i}:x OR b{i}:y)" for i in range(5))
         with self.assertRaises(dq.Untranslatable):   # 32 real alternatives: refused, never truncated
             dq.split_scope(scope)
@@ -160,13 +161,13 @@ class SpanTest(unittest.TestCase):
 class LogTest(unittest.TestCase):
     def test_or_across_fields_is_a_union(self):
         e = log_alert('logs("(service:w OR @peer.service:w) status:error").index("*").rollup("count").last("5m") > 1')
-        self.assertIn('increase({otel_metric_name="dash0.logs", service_name="w", otel_log_severity_range=~"ERROR|FATAL"}[5m]) or '
-                      'increase({otel_metric_name="dash0.logs", peer_service="w", otel_log_severity_range=~"ERROR|FATAL"}[5m])',
+        self.assertIn('increase({otel_metric_name="dash0.logs", service_name="w", otel_log_severity_range=~"^(?:ERROR|FATAL)$"}[5m]) or '
+                      'increase({otel_metric_name="dash0.logs", peer_service="w", otel_log_severity_range=~"^(?:ERROR|FATAL)$"}[5m])',
                       e["promql"])
 
     def test_grouping_kept_and_precedence_flagged(self):
         e = log_alert('logs("service:checkout (status:error OR status:warn)").index("*").rollup("count").last("5m") > 1')
-        self.assertIn('otel_log_severity_range=~"ERROR|FATAL|WARN"', e["promql"])
+        self.assertIn('otel_log_severity_range=~"^(?:ERROR|FATAL|WARN)$"', e["promql"])
         self.assertNotIn(" or ", e["promql"])
         e = log_alert('logs("service:a OR service:b status:error").index("*").rollup("count").last("5m") > 1')
         self.assertEqual(e["status"], "approximated")
@@ -231,7 +232,7 @@ class DegenerateInputTest(unittest.TestCase):
 
     def test_in_lists_stay_case_insensitive(self):
         e = self.status("avg(last_5m):avg:x.gauge{kube_namespace NOT IN (payments)} > 1")
-        self.assertIn('k8s_namespace_name!~"(?i)payments"', e["promql"])
+        self.assertIn('k8s_namespace_name!~"(?i)^(?:payments)$"', e["promql"])
 
     def test_count_is_not_scaled_and_zero_timeshift_is_no_offset(self):
         e = self.status("avg(last_5m):count:system.cpu.user{*} > 1")
@@ -298,6 +299,67 @@ class BundleTest(unittest.TestCase):
             json.dump({"not": "a list"}, f)
         with self.assertRaisesRegex(SourceError, "should hold a JSON list"):
             self.run_convert()
+
+
+class ComparisonFindingsTest(unittest.TestCase):
+    """Found by comparing DART with another Datadog -> Dash0 migrator (2026-11-09)."""
+
+    def test_every_emitted_regex_is_anchored(self):
+        """Dash0 matches `=~` unanchored (`service_name=~"check"` also matches `checkout`), so every regex in
+        every golden output must match whole values: `^(?:...)$`, with `(?i)` in front when case-insensitive."""
+        literal = re.compile(r'(?:=~|!~)\s*"((?:[^"\\]|\\.)*)"')
+        whole = re.compile(r"(?:\(\?i\))?\^\(\?:.*\)\$", re.S)
+        golden = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden")
+        found = 0
+        for d, _, names in os.walk(golden):
+            for n in names:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    for rx in literal.findall(f.read().replace('\\"', '"')):
+                        found += 1
+                        self.assertRegex(rx, whole, os.path.join(d, n))
+        self.assertGreater(found, 20)
+
+    def test_scopes_match_whole_values(self):
+        cases = {
+            "host:a OR host:b": 'host_name=~"^(?:a|b)$"',
+            "host:web-*": 'host_name=~"^(?:web-.*)$"',
+            "kube_namespace:payments": 'k8s_namespace_name=~"(?i)^(?:payments)$"',
+            "kube_namespace NOT IN (payments, billing)": 'k8s_namespace_name!~"(?i)^(?:(?:payments|billing))$"',
+        }
+        for scope, want in cases.items():
+            with self.subTest(scope=scope):
+                _, e = convert(f"avg(last_5m):avg:x.gauge{{{scope}}} > 1")
+                self.assertIn(want, e["promql"])
+
+    def test_hand_written_template_regexes_are_anchored(self):
+        _, e = convert("avg(last_5m):avg:system.mem.usable{host:a} > 1")
+        self.assertIn('system_memory_state=~"^(?:', e["promql"])
+        self.assertNotRegex(e["promql"], r'=~"(?!\^|\(\?i\)\^)')
+
+    def test_variable_names_with_hyphens_and_dots(self):
+        """integrations-core uses names like `Device-ID` and `device.ip`; `$Device-ID` was read as `$Device`
+        plus a negated full-text term `ID`, dropping most logs."""
+        dd = {"id": "d", "title": "D", "layout_type": "ordered",
+              "template_variables": [{"name": "Device-ID", "prefix": "@device_id", "default": "*"},
+                                     {"name": "device.ip", "prefix": "host", "default": "10.0.0.1"},
+                                     {"name": "Device", "prefix": "service", "default": "*"}],
+              "widgets": [
+                  {"definition": {"type": "timeseries", "title": "logs", "requests": [{
+                      "response_format": "timeseries",
+                      "queries": [{"data_source": "logs", "name": "q", "search": {"query": "@device_id:$Device-ID $Device"},
+                                   "indexes": ["*"], "compute": {"aggregation": "count"}, "group_by": []}],
+                      "formulas": [{"formula": "q"}]}]}},
+                  {"definition": {"type": "timeseries", "title": "load", "requests": [{
+                      "q": "avg:system.load.1{$device.ip,$Device-ID.value}"}]}}]}
+        doc, widgets = DashboardConverter(mapping(), {}, SOURCE.info).convert(dd)
+        variables = {v["spec"]["name"]: v["spec"]["display"]["name"] for v in doc["spec"]["variables"]}
+        self.assertEqual(variables, {"Device_ID": "Device-ID", "device_ip": "device.ip", "Device": "Device"})
+        log_q, load_q = (w["queries"][0]["promql"] for w in widgets)
+        self.assertIn("$Device_ID", log_q)
+        self.assertIn("$Device,", log_q.replace("$Device}", "$Device,"))
+        self.assertNotIn("otel_log_body", log_q)
+        self.assertIn("$device_ip", load_q)
+        self.assertNotIn("$device,", load_q.replace("$device}", "$device,"))
 
 
 if __name__ == "__main__":

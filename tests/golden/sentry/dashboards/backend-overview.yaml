@@ -76,14 +76,14 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+                query: sum (increase({otel_metric_name="dash0.spans", otel_span_kind="SERVER", http_request_method!="", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))
                 seriesNameFormat: api
         - kind: TimeSeriesQuery
           spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", http_request_method!="", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))
                 seriesNameFormat: api
     latency-by-route:
       kind: Panel
@@ -105,7 +105,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))
+                query: histogram_quantile(0.95, sum by (http_route) (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))
                 seriesNameFormat: '{{http_route}}'
     errors-by-type:
       kind: Panel
@@ -126,7 +126,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+                query: sum by (exception_type) (increase({otel_metric_name="dash0.span.events", otel_span_event_name="exception", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))
                 seriesNameFormat: '{{exception_type}}'
     p95-latency:
       kind: Panel
@@ -145,7 +145,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"backend|web", deployment_environment_name="prod"}[$__range])))
+                query: histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__range])))
     throughput:
       kind: Panel
       spec:
@@ -163,7 +163,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: 60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval]))
+                query: 60 * sum (rate({otel_metric_name="dash0.spans", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval]))
     runbook:
       kind: Panel
       spec:
@@ -196,4 +196,4 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"backend|web", deployment_environment_name="prod"}[$__interval])))
+                query: histogram_avg(sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name=~"^(?:backend|web)$", deployment_environment_name="prod"}[$__interval])))

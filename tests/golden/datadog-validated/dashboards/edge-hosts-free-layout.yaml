@@ -80,7 +80,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"free|cached|buffered", k8s_cluster_name=~"(?i)edge-1"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)edge-1"}))
+                query: avg by (host_name) (sum by (host_name) ({otel_metric_name="system.memory.usage", system_memory_state=~"^(?:free|cached|buffered)$", k8s_cluster_name=~"(?i)^(?:edge-1)$"}) / sum by (host_name) ({otel_metric_name="system.memory.usage", k8s_cluster_name=~"(?i)^(?:edge-1)$"}))
                 seriesNameFormat: '{{host_name}}'
     network-in-bytes-s:
       kind: Panel
@@ -103,7 +103,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)edge-1", host_name!~"canary-.*"}[$__interval]))
+                query: sum by (host_name) (rate({otel_metric_name="system.network.io", system_network_direction="receive", k8s_cluster_name=~"(?i)^(?:edge-1)$", host_name!~"^(?:canary-.*)$"}[$__interval]))
                 seriesNameFormat: '{{host_name}}'
     error-ratio:
       kind: Panel

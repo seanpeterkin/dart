@@ -65,12 +65,12 @@ class FilterMatrixTest(unittest.TestCase):
     def test_matrix(self):
         self.assertEqual(self.m(Filter("k", "is", ("a",))), 'k="a"')
         self.assertEqual(self.m(Filter("k", "is_not", ("a",))), 'k!="a"')
-        self.assertEqual(self.m(Filter("k", "is", ("check*",))), 'k=~"check.*"')
+        self.assertEqual(self.m(Filter("k", "is", ("check*",))), 'k=~"^(?:check.*)$"')
         # Sentry `k:*` is "has a value"; an absent label reads as "", so `=~".*"` would match everything
         self.assertEqual(self.m(Filter("k", "is", ("*",))), 'k!=""')
         self.assertEqual(self.m(Filter("k", "is_not", ("*",))), 'k=""')
-        self.assertEqual(self.m(Filter("k", "is", ("a", "b"))), 'k=~"a|b"')
-        self.assertEqual(self.m(Filter("k", "is_not", ("a", "b"))), 'k!~"a|b"')
+        self.assertEqual(self.m(Filter("k", "is", ("a", "b"))), 'k=~"^(?:a|b)$"')
+        self.assertEqual(self.m(Filter("k", "is_not", ("a", "b"))), 'k!~"^(?:a|b)$"')
         self.assertEqual(self.m(Filter("k.x", "exists")), 'k_x!=""')
         self.assertEqual(self.m(Filter("k.x", "not_exists")), 'k_x=""')
         self.assertEqual(self.m(Filter("k", "is", ('a"b',))), 'k="a\\"b"')
@@ -81,11 +81,11 @@ class FilterMatrixTest(unittest.TestCase):
     def test_question_mark_is_literal(self):
         # only `*` is a wildcard in EventQuery; `?` must not become `.`
         self.assertEqual(self.m(Filter("url", "is", ("/a?b",))), 'url="/a?b"')
-        self.assertEqual(self.m(Filter("url", "is", ("/a?b*",))), 'url=~"/a\\\\?b.*"')
+        self.assertEqual(self.m(Filter("url", "is", ("/a?b*",))), 'url=~"^(?:/a\\\\?b.*)$"')
 
     def test_log_body_contains(self):
         e = expr(EventQuery("logs", "count", filters=(Filter(BODY, "is", ("timeout",)),)))
-        self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i).*timeout.*"}[5m]))')
+        self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i)^(?:.*timeout.*)$"}[5m]))')
 
 
 class RateOffsetSignalTest(unittest.TestCase):
@@ -183,7 +183,7 @@ class LogBodyQuestionMarkTest(unittest.TestCase):
 
     def test_body_with_question_mark_stays_contains(self):
         e = expr(EventQuery("logs", "count", filters=(Filter(BODY, "is", ("a?b",)),)))
-        self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i).*a\\\\?b.*"}[5m]))')
+        self.assertEqual(e, 'sum (increase({otel_metric_name="dash0.logs", otel_log_body=~"(?i)^(?:.*a\\\\?b.*)$"}[5m]))')
 
 
 def top_level(expr):

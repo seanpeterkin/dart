@@ -9,7 +9,7 @@ the log body. These helpers turn terms into:
 """
 import re
 
-from .promql import quote, to_label, wildcard_regex
+from .promql import anchored, quote, to_label, wildcard_regex
 
 BODY = "otel.log.body"
 SEVERITY = "otel.log.severity.range"
@@ -23,13 +23,13 @@ def promql_matchers(terms):
         lab = to_label(key)
         if key == BODY:
             alt = wildcard_regex(vals[0]) if len(vals) == 1 else "(?:" + "|".join(map(wildcard_regex, vals)) + ")"
-            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote("(?i).*" + alt + ".*")}')
+            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote(anchored("(?i).*" + alt + ".*"))}')
         elif "*" in vals:
             out.append(f'{lab}{"=" if op == "is_not" else "!="}""')
         elif len(vals) == 1 and "*" not in vals[0] and "?" not in vals[0]:
             out.append(f'{lab}{"!=" if op == "is_not" else "="}{quote(vals[0])}')
         else:
-            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote("|".join(wildcard_regex(v) for v in vals))}')
+            out.append(f'{lab}{"!~" if op == "is_not" else "=~"}{quote(anchored("|".join(wildcard_regex(v) for v in vals)))}')
     return out
 
 

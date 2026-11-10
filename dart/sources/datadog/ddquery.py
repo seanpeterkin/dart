@@ -18,7 +18,7 @@ from typing import List, Optional
 
 from ...core.assets import seconds
 from ...core.eventquery import SPAN_COUNT_METRIC, SPAN_DURATION_METRIC, SPAN_LATENCY_METRIC
-from ...core.promql import exists_matcher, matches_any_value, quote, wildcard_regex
+from ...core.promql import anchor_regexes, anchored, exists_matcher, matches_any_value, quote, wildcard_regex
 from .mapping import Mapping
 
 # ---------------------------------------------------------------------------
@@ -540,7 +540,7 @@ def translate_filter(f, ctx, metric_kind="otel"):
         # Datadog lowercases tag values; a value the mapping translated is the exact OTel value
         if any(ctx.mapping.case_insensitive(key, v) for o, v in zip(given, raw, strict=True) if v == o):
             rx = "(?i)" + (rx if len(vals) == 1 else f"(?:{rx})")
-        return [f'{key}{"!~" if n else "=~"}{_q(rx)}']
+        return [f'{key}{"!~" if n else "=~"}{_q(anchored(rx))}']
     m = re.match(r"^\(?\s*([\w.\-/@]+):(.+?)\)?$", f)
     if not m:
         # bare tag (DD allows `{production}`): label must exist
@@ -578,7 +578,7 @@ def translate_filter(f, ctx, metric_kind="otel"):
     rx = "|".join(_wild(v) for v in vals)
     if ci:
         rx = "(?i)" + (rx if len(vals) == 1 else f"(?:{rx})")
-    return [f'{key}{"!~" if neg else "=~"}{_q(rx)}']
+    return [f'{key}{"!~" if neg else "=~"}{_q(anchored(rx))}']
 
 
 def selector(name, filters, ctx, metric_kind="otel", extra=None):
@@ -761,7 +761,7 @@ def _per_bucket(ctx):
 
 def _translate_host(mq, agg, mods, hm, ctx):
     groups = [ctx.mapping.label(g, metric=mq.metric) for g in mq.groups]
-    extra = [f'{k}={_q(v)}' if not str(v).startswith("~") else f'{k}=~{_q(v[1:])}'
+    extra = [f'{k}={_q(v)}' if not str(v).startswith("~") else f'{k}=~{_q(anchored(v[1:]))}'
              for k, v in (hm.get("filters") or {}).items()]
     sp = SPACE.get(agg, "avg")
     note = hm.get("note")
@@ -777,7 +777,7 @@ def _translate_host(mq, agg, mods, hm, ctx):
                        ([f.split(".")[0]] if f.startswith("$") else translate_filter(f, ctx)))
         e = (hm["expr"].replace("{,by}", "".join(", " + g for g in groups if g != "host_name"))
              .replace("{by}", ", ".join(groups)).replace("{filters}", filt).replace("{agg}", sp))
-        e = e.replace(" by ()", "")
+        e = anchor_regexes(e.replace(" by ()", ""))
         e = re.sub(r"by \(([^)]*)\)", lambda m: "by (" + ", ".join(dict.fromkeys(x.strip() for x in m.group(1).split(","))) + ")", e)
         return PQ(_over_window(e, ctx), groups)
     sels = selectors(hm["otel"], mq, ctx, extra=extra)

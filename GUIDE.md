@@ -322,7 +322,7 @@ metric_tags:
 | `log_status` | log `status:` value | severity range | `error` to ERROR or FATAL, `warn` to WARN |
 | `case_sensitive_labels` | (list) | labels compared exactly | Resource identity labels; all other tag values match case-insensitively because Datadog lowercases them |
 
-A `host_metrics` entry takes `otel` (the metric to query), and optionally `filters` (extra label matchers; a value starting with `~` is a regex), `scale` (a multiplier, for example 100 to turn a fraction into a percentage) and `kind: counter` for cumulative counters. For anything more complex, `expr` takes a full PromQL template where `{agg}`, `{by}` and `{filters}` are filled in from the original query. `mapping.example.yaml` in the repository has a starting point.
+A `host_metrics` entry takes `otel` (the metric to query), and optionally `filters` (extra label matchers; a value starting with `~` is a regex, matched against the whole value), `scale` (a multiplier, for example 100 to turn a fraction into a percentage) and `kind: counter` for cumulative counters. For anything more complex, `expr` takes a full PromQL template where `{agg}`, `{by}` and `{filters}` are filled in from the original query; DART anchors any `=~` or `!~` regex in it to whole values. `mapping.example.yaml` in the repository has a starting point.
 
 ## What translates
 
@@ -340,7 +340,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | APM `trace.*` of client or unmapped operations, or filtered / grouped by other attributes | `dash0.spans` counts and `dash0.spans.duration` latency (sampled) | Approximated |
 | Log searches (`service:x status:error @attr:v "text"`) | `dash0.logs` counts, or LogTable filters | Translated |
 | Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.duration` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
-| Template variables (`$env`) | Dash0 filter variables | Translated |
+| Template variables (`$env`) | Dash0 filter variables. A name with `-` or `.` (`Device-ID`, `device.ip`) gets an identifier name (`Device_ID`) and every reference is renamed to match; the dashboard still shows the original name | Translated |
 | Formulas and comparisons, `top()`, `week_before()`, `timeshift()`, `per_second()`, `per_minute()`, `abs()`, `default_zero()`, `count_nonzero()` … | PromQL arithmetic, `topk` / `bottomk`, `offset`, `rate`, `or vector(0)`, `count` … | Translated |
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
 | `@slack-`, `@pagerduty-`, `@opsgenie-`, `@webhook-`, `@teams-`, e-mail handles | Dash0 notification channels | Translated |
@@ -387,7 +387,8 @@ Expect these differences between the two platforms:
 | Area | What you will see | Why |
 | --- | --- | --- |
 | Counter values | Small counts can differ by one or two | PromQL `increase()` extrapolates to the edges of the window; Datadog sums exact counts |
-| Tag value case | Filters use case-insensitive regexes such as `sku=~"(?i)sku-003"` | Datadog lowercases tag values; OTel keeps the original case |
+| Tag value case | Filters use case-insensitive regexes such as `sku=~"(?i)^(?:sku-003)$"` | Datadog lowercases tag values; OTel keeps the original case |
+| Regex filters | Every regex filter is written as `^(?:...)$`, for example `host_name=~"^(?:web-.*)$"` for `host:web-*` | Dash0 matches `=~` and `!~` against any part of a value (`service_name=~"check"` also matches `checkout`), so DART anchors each regex to match whole values, as Datadog's filters do |
 | Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
