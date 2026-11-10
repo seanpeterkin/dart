@@ -87,7 +87,7 @@
           "group": null,
           "status": "approximated",
           "notes": [
-            "heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query)"
+            "heatmap rendered as a time series of the query (Dash0HeatmapChart needs a histogram query)"
           ],
           "queries": [
             {

@@ -1,4 +1,6 @@
 """Datadog monitors -> Dash0 check rules (PrometheusRule format, one group / one rule)."""
+import json
+import math
 import re
 
 from ...core import assets
@@ -75,6 +77,14 @@ def convert_message(msg, mapping, warning=None, kind="otel", metric=None):
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+
+def _finite(v):
+    """A threshold Dash0 can compare against: a finite number (`90`, `"0.5"`), not `inf`, `nan` or text."""
+    try:
+        return not isinstance(v, bool) and math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
 class MonitorConverter:
     def __init__(self, mapping, metric_types, source, metric_units=None):
         self.mapping = mapping
@@ -95,11 +105,17 @@ class MonitorConverter:
 
     def _convert(self, mon):
         name = mon.get("name", "untitled")
-        entry = {"name": name, "id": mon.get("id"), "type": mon.get("type"), "query": mon.get("query"),
+        query = mon.get("query") if isinstance(mon.get("query"), str) else ""
+        entry = {"name": name, "id": mon.get("id"), "type": str(mon.get("type") or ""), "query": query,
                  "status": "translated", "notes": [], "promql": None, "channels": parse_handles(mon.get("message"))}
         if mon.get("type") not in SUPPORTED_TYPES:
             entry["status"] = "manual"
-            entry["notes"].append(_unsupported_reason(mon.get("type")))
+            entry["notes"].append(_unsupported_reason(mon.get("type")) if mon.get("type") else
+                                  "the monitor has no type; no rule created")
+            return None, entry
+        if not query.strip():
+            entry["status"] = "manual"
+            entry["notes"].append("the monitor has no query; no rule created")
             return None, entry
         try:
             expr, cmp_, notes, status = self._expr(mon)
@@ -118,16 +134,29 @@ class MonitorConverter:
         entry["notes"].extend(notes)
         entry["status"] = status
         entry["promql"] = with_threshold(expr, cmp_)
-        opts = mon.get("options") or {}
-        thr = opts.get("thresholds") or {}
+        opts = mon.get("options") if isinstance(mon.get("options"), dict) else {}
+        thr = opts.get("thresholds") if isinstance(opts.get("thresholds"), dict) else {}
         crit, warn = thr.get("critical"), thr.get("warning")
         if crit is None:
-            m = re.search(r"(-?[\d.eE+]+)\s*$", mon.get("query", ""))
+            m = re.search(r"(-?[\d.eE+]+)\s*$", query)
             crit = m and m.group(1)
+        for k, v in (("critical", crit), ("warning", warn)):
+            if v is not None and not _finite(v):
+                entry["status"] = "manual"
+                entry["notes"].append(f"the `{k}` threshold `{v}` is not a finite number; no rule created")
+                entry["promql"] = None
+                return None, entry
+        for k in ("critical_recovery", "warning_recovery"):
+            if thr.get(k) is not None:
+                entry["notes"].append(f"recovery threshold `{k}={thr[k]}` not carried over: the Dash0 check rule "
+                                      "recovers as soon as the value is back past its threshold")
+                if entry["status"] == "translated":
+                    entry["status"] = "approximated"
         for k in ("notify_no_data", "require_full_window", "evaluation_delay", "new_group_delay", "renotify_interval",
                   "threshold_windows"):
             if opts.get(k):
-                entry["notes"].append(f"option `{k}={opts[k]}` not carried over; review in Dash0")
+                shown = json.dumps(opts[k], sort_keys=True) if isinstance(opts[k], (dict, list)) else opts[k]
+                entry["notes"].append(f"option `{k}={shown}` not carried over; review in Dash0")
                 if entry["status"] == "translated":   # the alert no longer behaves the same (#32)
                     entry["status"] = "approximated"
 

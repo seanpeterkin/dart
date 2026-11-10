@@ -438,5 +438,145 @@ class CorrectnessFixesTest(unittest.TestCase):
         self.assertEqual(dash("max:x.gauge{*}.rollup(max)"), 'max (max_over_time({otel_metric_name="x.gauge"}[$__interval]))')
 
 
+class RobustnessFixesTest(unittest.TestCase):
+    """Crashes and silent drops found by feeding DART hostile input (2026-11-09). Each one used to lose the whole
+    run, write invalid PromQL, or drop an item without a word."""
+
+    def dash(self, widgets, tvars=()):
+        dd = {"id": "d", "title": "D", "layout_type": "ordered", "template_variables": list(tvars), "widgets": widgets}
+        return DashboardConverter(mapping(), {}, SOURCE.info).convert(dd)
+
+    def mon(self, **fields):
+        from dart.sources.datadog.monitors import MonitorConverter
+        mon = {"id": 1, "name": "m", "type": "query alert", "query": "avg(last_5m):avg:x.gauge{*} > 1", "message": "",
+               "options": {"thresholds": {"critical": 1}}, "tags": [], **fields}
+        return MonitorConverter(mapping(), {}, SOURCE.info).convert(mon)[1]
+
+    def test_widgets_without_definition_or_type_are_placeholders(self):
+        good = {"definition": {"type": "note", "content": "hi"}}
+        for bad in ({}, {"definition": None}, {"definition": {"title": "t"}}):
+            with self.subTest(bad=bad):
+                _, widgets = self.dash([bad, good])
+                self.assertEqual([w["status"] for w in widgets][0], "manual")
+                self.assertEqual(widgets[0]["type"], "unknown")
+        _, widgets = self.dash([None, "junk", 5, [], good])
+        self.assertEqual([w["status"] for w in widgets], ["manual"] * 4 + ["translated"])
+
+    def test_nested_groups_keep_their_panels(self):
+        leaf = {"definition": {"type": "timeseries", "title": "leaf", "requests": [{"q": "avg:x.gauge{*}"}]}}
+        inner = {"definition": {"type": "group", "title": "inner", "widgets": [leaf]}}
+        _, widgets = self.dash([{"definition": {"type": "group", "title": "outer", "widgets": [inner]}}])
+        self.assertEqual([w["widget"] for w in widgets], ["leaf"])
+        self.assertIn("avg_over_time", widgets[0]["queries"][0]["promql"])
+
+    def test_query_widget_without_queries_is_not_translated(self):
+        _, widgets = self.dash([{"definition": {"type": "timeseries", "title": "empty"}}])
+        self.assertEqual(widgets[0]["status"], "manual")
+
+    def test_undeclared_variable_is_removed_with_a_note(self):
+        _, widgets = self.dash([{"definition": {"type": "timeseries", "title": "w",
+                                                "requests": [{"q": "avg:x.gauge{$nope,env:prod}"}]}}])
+        self.assertNotIn("$nope", widgets[0]["queries"][0]["promql"])
+        self.assertEqual(widgets[0]["status"], "approximated")
+        self.assertIn("`$nope` is not a variable", notes(widgets[0]))
+
+    def test_log_group_by_object_form(self):
+        q = {"data_source": "logs", "name": "q", "indexes": ["*"], "search": {"query": "service:web"},
+             "compute": {"aggregation": "count"}, "group_by": {"fields": ["service"], "limit": 10}}
+        _, widgets = self.dash([{"definition": {"type": "timeseries", "title": "w", "requests": [
+            {"response_format": "timeseries", "queries": [q], "formulas": [{"formula": "q"}]}]}}])
+        self.assertIn("sum by (service_name)", widgets[0]["queries"][0]["promql"])
+
+    def test_monitor_without_query_or_type_is_for_review(self):
+        for fields, why in (({"query": None}, "has no query"), ({"type": None}, "has no type")):
+            with self.subTest(fields=fields):
+                e = self.mon(**fields)
+                self.assertEqual(e["status"], "manual")
+                self.assertIn(why, notes(e))
+                self.assertIsInstance(e["query"], str)
+                self.assertIsInstance(e["type"], str)
+
+    def test_thresholds_must_be_finite_numbers(self):
+        for crit in (float("inf"), float("nan"), "ninety", [], True):
+            with self.subTest(crit=crit):
+                e = self.mon(options={"thresholds": {"critical": crit}})
+                self.assertEqual(e["status"], "manual")
+                self.assertIsNone(e["promql"])
+
+    def test_recovery_thresholds_cumsum_and_division_by_zero(self):
+        e = self.mon(options={"thresholds": {"critical": 1, "critical_recovery": 0.5}})
+        self.assertEqual(e["status"], "approximated")
+        self.assertIn("critical_recovery=0.5", notes(e))
+        self.assertEqual(self.mon(query="avg(last_5m):cumsum(avg:x.gauge{*}) > 1")["status"], "manual")
+        self.assertEqual(self.mon(query="avg(last_5m):avg:x.gauge{*} / 0 > 1")["status"], "manual")
+        e = self.mon(options={"thresholds": {"critical": 1}, "threshold_windows": {"trigger_window": "5m", "recovery_window": "1m"}})
+        self.assertIn('{"recovery_window": "1m", "trigger_window": "5m"}', notes(e))
+
+    def test_dashboard_count_rollup_interval_is_kept(self):
+        ctx = dq.Ctx(mapping=mapping(), mode="dashboard", window="$__interval", metric_types={"x.count": "count"})
+        pq = dq.translate(dq.parse("sum:x.count{*}.as_count().rollup(sum, 3600)"), ctx)
+        self.assertEqual(pq.expr, 'sum (increase({otel_metric_name="x.count"}[3600s]))')
+        self.assertEqual(ctx.status, "approximated")
+
+
+class BundleRobustnessTest(unittest.TestCase):
+    def setUp(self):
+        self.b = os.path.join(tempfile.mkdtemp(), "bundle")
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.b), ignore_errors=True)
+        shutil.copytree(FIXTURES, self.b)
+
+    def run_convert(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return SOURCE.convert(argparse.Namespace(mapping=None), self.b)
+
+    def write(self, rel, data, mode="w"):
+        path = os.path.join(self.b, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, mode) as f:
+            f.write(data)
+
+    def test_byte_order_mark_and_a_directory_named_json(self):
+        with open(os.path.join(self.b, "monitors.json"), "rb") as f:
+            raw = f.read()
+        self.write("monitors.json", b"\xef\xbb\xbf" + raw, "wb")
+        os.makedirs(os.path.join(self.b, "dashboards", "dir.json"))
+        self.assertTrue(self.run_convert().check_rules)
+
+    def test_deeply_nested_json_is_a_source_error(self):
+        self.write("dashboards/deep.json", '{"id": "x", "widgets": [], "junk": ' + "[" * 50000 + "]" * 50000 + "}")
+        with self.assertRaisesRegex(SourceError, "nested too deeply"):
+            self.run_convert()
+
+    def test_monitor_folder_and_definition_wrapper(self):
+        with open(os.path.join(self.b, "monitors.json")) as f:
+            mons = json.load(f)
+        os.remove(os.path.join(self.b, "monitors.json"))
+        for i, m in enumerate(mons):
+            self.write(f"monitors/m{i}.json", json.dumps({"version": 2, "title": m.get("name"), "definition": m}))
+        rules = self.run_convert().check_rules
+        self.assertEqual(len(rules), len([m for m in mons if m.get("type") != "synthetics alert"]))
+        self.assertTrue(all(r.report["query"] for r in rules))
+
+    def test_synthetics_alert_without_its_test_is_for_review(self):
+        with open(os.path.join(self.b, "monitors.json")) as f:
+            mons = json.load(f)
+        mons.append({"id": 99, "name": "browser check", "type": "synthetics alert", "query": "", "message": ""})
+        with open(os.path.join(self.b, "monitors.json"), "w") as f:
+            json.dump(mons, f)
+        shutil.rmtree(os.path.join(self.b, "synthetics"))
+        entry = next(r.report for r in self.run_convert().check_rules if r.report["id"] == 99)
+        self.assertEqual(entry["status"], "manual")
+        self.assertIn("synthetic test is not in the export", notes(entry))
+
+    def test_out_that_is_a_file_is_a_clear_error(self):
+        from dart import cli
+        out = os.path.join(os.path.dirname(self.b), "out-file")
+        with open(out, "w") as f:
+            f.write("x")
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
+            cli.main(["convert", "datadog", "--bundle", self.b, "--out", out, "--dataset", "t"])
+        self.assertIn("is not a directory", str(cm.exception.code))
+
+
 if __name__ == "__main__":
     unittest.main()

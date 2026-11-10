@@ -40,10 +40,12 @@ def _load_json(path, default=None, kind=None):
     if default is not None and not os.path.exists(path):
         return default
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:   # a byte-order mark (some editors add one) is not an error
             doc = json.load(f)
     except (OSError, ValueError) as e:
         raise SourceError(f"{path} is not readable JSON ({e}); run `dart export datadog` again") from None
+    except RecursionError:
+        raise SourceError(f"{path} is nested too deeply to read; run `dart export datadog` again") from None
     if kind is not None and not isinstance(doc, kind):
         raise SourceError(f"{path} should hold a JSON {'object' if kind is dict else 'list'}; run `dart export "
                           "datadog` again")
@@ -52,8 +54,16 @@ def _load_json(path, default=None, kind=None):
 
 def _json_files(path):
     """The exported *.json files of a bundle directory (`.DS_Store`, notes and the like are ignored)."""
-    return sorted(f for f in os.listdir(path) if f.endswith(".json") and not f.startswith(".")) \
-        if os.path.isdir(path) else []
+    return sorted(f for f in os.listdir(path) if f.endswith(".json") and not f.startswith(".")
+                  and os.path.isfile(os.path.join(path, f))) if os.path.isdir(path) else []
+
+
+def _unwrap(mon):
+    """A monitor as the monitor API returns it. Datadog's integration packages wrap it:
+    `{version, title, tags, description, definition: {name, type, query, ...}}`."""
+    if isinstance(mon.get("definition"), dict) and "query" not in mon:
+        return {**mon["definition"], **({"id": mon["id"]} if "id" in mon else {})}
+    return mon
 
 
 def _text(v, fallback):
@@ -266,7 +276,7 @@ class DatadogSource(Source):
     def convert(self, args, bundle):
         from .dashboards import DashboardConverter
         from .mapping import Mapping
-        from .monitors import MonitorConverter
+        from .monitors import MonitorConverter, parse_handles
         from .synthetics import SyntheticsConverter
 
         mapping = Mapping(getattr(args, "mapping", None))
@@ -285,25 +295,38 @@ class DatadogSource(Source):
                                                    "variables": dict(dconv.variable_matchers)}))
 
         mconv = MonitorConverter(mapping, types, self.info, units)
+        sdir = os.path.join(bundle, "synthetics")
+        tests = [(fn, _load_json(os.path.join(sdir, fn), kind=dict)) for fn in _json_files(sdir)]
+        test_monitors = {t.get("monitor_id") for _, t in tests if t.get("monitor_id") is not None}
         # by id, so a re-export that lists monitors in another order converts identically (#34)
-        monitors = _load_json(os.path.join(bundle, "monitors.json"), [], kind=list)
+        mpath, mdir = os.path.join(bundle, "monitors.json"), os.path.join(bundle, "monitors")
+        if not os.path.exists(mpath) and os.path.isdir(mdir):   # one file per monitor, as some tools save them
+            monitors = [_load_json(os.path.join(mdir, fn), kind=dict) for fn in _json_files(mdir)]
+            result.messages.append(f"read {len(monitors)} monitors from {mdir} (no monitors.json)")
+        else:
+            monitors = _load_json(mpath, [], kind=list)
         if not all(isinstance(m, dict) for m in monitors):
-            raise SourceError(f"{os.path.join(bundle, 'monitors.json')} should list monitor objects; run "
-                              "`dart export datadog` again")
-        for mon in sorted(monitors, key=_monitor_order):
+            raise SourceError(f"{mpath} should list monitor objects; run `dart export datadog` again")
+        for mon in sorted((_unwrap(m) for m in monitors), key=_monitor_order):
             mon = {**mon, "name": _text(mon.get("name"), f"Datadog monitor {mon.get('id')}")}
             if mon.get("type") == "synthetics alert":
                 # Datadog creates one of these per synthetic test; the test itself is migrated
-                result.messages.append(f"monitor `{mon['name']}` belongs to a synthetic test and is migrated with it")
+                if tests and (not test_monitors or mon.get("id") in test_monitors):
+                    result.messages.append(f"monitor `{mon['name']}` belongs to a synthetic test and is migrated with it")
+                    continue
+                entry = {"name": mon["name"], "id": mon.get("id"), "type": "synthetics alert",
+                         "query": str(mon.get("query") or ""), "status": "manual", "promql": None,
+                         "notes": ["its synthetic test is not in the export, so nothing replaces this monitor; "
+                                   "export the test too (without --no-synthetics, or with a wider --synthetic-filter)"]}
+                result.check_rules.append(Asset(name=mon["name"], source_id=str(mon.get("id", "")), doc=None,
+                                                report=entry, channels=parse_handles(mon.get("message"))))
                 continue
             doc, entry = mconv.convert(mon)
             result.check_rules.append(Asset(name=mon["name"], source_id=str(mon.get("id", "")), doc=doc,
                                             report=entry, channels=entry.pop("channels")))
 
         sconv = SyntheticsConverter(self.info)
-        sdir = os.path.join(bundle, "synthetics")
-        for fn in _json_files(sdir):
-            test = _load_json(os.path.join(sdir, fn), kind=dict)
+        for fn, test in tests:
             test = {**test, "name": _text(test.get("name"), f"Datadog synthetic test {test.get('public_id', fn[:-5])}")}
             doc, entry = sconv.convert(test)
             result.synthetic_checks.append(Asset(

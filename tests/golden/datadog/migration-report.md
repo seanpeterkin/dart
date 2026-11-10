@@ -113,7 +113,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 | Order conversion % | query_value | 🟡  | ratio over the whole window shown as the mean of per-interval ratios |
 | Top endpoints by hits | toplist | ✅  | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | p95 latency by service | query_table | ✅  | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
-| Request duration | heatmap | 🟡  | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
+| Request duration | heatmap | 🟡  | heatmap rendered as a time series of the query (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
 | Error logs by service | timeseries | ✅  |  |
 | Avg payment duration (logs) | query_value | 🔴  | log `avg` over a measure has no Dash0 query equivalent; create a log-derived metric (signal to metrics) and chart that |
