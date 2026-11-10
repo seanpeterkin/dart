@@ -246,7 +246,7 @@ Some examples of what the default mapping does:
 | Tag `payment.provider:adyen` | Attribute `payment.provider` (unchanged) | `payment_provider=~"(?i)adyen"` |
 | Metric `system.cpu.user` | `system.cpu.utilization` where `cpu.mode` is `user`, as a fraction | `100 * {otel_metric_name="system.cpu.utilization", cpu_mode="user"}` |
 | Metric `trace.http.server.request.hits` | Server spans | `{otel_metric_name="dash0.spans", otel_span_kind="SERVER"}` |
-| Log search `status:error` | Log severity | `otel_log_severity_range=~"ERROR\|FATAL"` |
+| Log search `status:error` | Log severity | `otel_log_severity_range="ERROR"` (the Datadog exporter delivers OTel FATAL logs as `emergency`, which maps to `FATAL`) |
 
 Dots in attribute names become underscores in Dash0 query labels (`service.name` is queried as `service_name`).
 
@@ -346,7 +346,8 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
 | Monitor formulas and functions (`max(last_1h): a / b`, `clamp_min(...)`) | The formula per minute (or per `.rollup()` interval), then the time aggregation over the window, as Datadog evaluates them: `max_over_time((a / b)[1h:1m])`. `sum` or `avg` over `.as_count()` queries aggregates each query first, Datadog's documented exception | Translated |
 | `@slack-`, `@pagerduty-`, `@opsgenie-`, `@webhook-`, `@teams-`, e-mail handles | Dash0 notification channels | Translated |
-| Timeseries, query value, toplist, table, pie / sunburst, note, group, log stream widgets | TimeSeriesChart, StatChart, TimeSeriesTable, PieChart, Markdown, grid sections, LogTable | Translated |
+| Timeseries, query value, toplist, table, pie / sunburst, note, group, log stream and log list stream widgets | TimeSeriesChart, StatChart, TimeSeriesTable, PieChart, Markdown, grid sections, LogTable | Translated |
+| Formulas over log queries (`100 * errors / total`), log `cardinality` of a facet, log counts grouped by `status` | PromQL arithmetic over `dash0.logs` counts; `count(sum by (facet) (...) > 0)`; grouped by the log severity | Translated |
 | `cumsum()`, `diff()`, smoothing functions, heatmap / distribution / change widgets, ratio formulas in single-value widgets, `min:` / `max:` on distributions | Closest PromQL equivalent | Approximated |
 | `anomalies()`, `forecast()`, `outliers()` | Base query translated, rule created disabled | Needs review |
 | `cumsum()` or division by a literal 0 in a monitor | Not converted (the alert would fire on a different condition) | Needs review |
@@ -355,7 +356,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | A synthetics alert monitor whose test is not in the export | Listed for review (normally the test replaces it) | Needs review |
 | Composite, service check, SLO, event, process and RUM monitors | Not converted; the report suggests the Dash0 equivalent | Needs review |
 | Host map, SLO, service summary, event stream, iframe and image widgets | Markdown placeholder panel | Needs review |
-| Log aggregations over a measure (anything other than count) | Not converted | Needs review |
+| Log aggregations over a measure (anything other than count and cardinality) | Not converted | Needs review |
 | Log comparisons with decimal or negative bounds (`@duration:>1.5`) | Not converted (a log attribute is compared as text) | Needs review |
 | Span searches with full text, numeric ranges, an OR across fields, or an aggregation other than count and duration | Not converted | Needs review |
 | Log stream widgets whose search a LogTable filter cannot express (full-text search with a wildcard, or several full-text terms joined by OR) | Markdown placeholder panel | Needs review |
@@ -396,7 +397,7 @@ Expect these differences between the two platforms:
 | Counter values | Small counts can differ by one or two | PromQL `increase()` extrapolates to the edges of the window; Datadog sums exact counts |
 | Tag value case | Filters use case-insensitive regexes such as `sku=~"(?i)^(?:sku-003)$"` | Datadog lowercases tag values; OTel keeps the original case |
 | Regex filters | Every regex filter is written as `^(?:...)$`, for example `host_name=~"^(?:web-.*)$"` for `host:web-*` | Dash0 matches `=~` and `!~` against any part of a value (`service_name=~"check"` also matches `checkout`), so DART anchors each regex to match whole values, as Datadog's filters do |
-| Log counts | Dash0 can show an extra ungrouped series | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception` |
+| Log counts | Dash0 can show an extra ungrouped series, and higher error counts, error rates and distinct counts | If the dataset turns span exception events into logs, those appear in `dash0.logs` with the body `exception`; Datadog never receives them as logs. Without them the counts match (checked live: 116 of 936 error logs on both). Add `otel_log_body!="exception"` to a migrated query to compare like for like |
 | Host metric labels | Labels such as `cpu_mode` and `system_memory_state` | Dash0 stores hostmetrics with current semantic-convention names; the mapping handles this |
 | Agent-only metrics | Some Datadog metrics have no OTel source | Metrics only the Datadog Agent produces need an OTel receiver or a mapping entry |
 | Span search counts | Counts from `spans` queries and `trace-analytics` monitors can differ, so a count threshold may need retuning | Datadog reads the spans it ingested and indexed (its default retention filters keep every error span and a sample of the rest, so error counts can match while totals do not); Dash0 counts the spans it stored, after its sampling rules |

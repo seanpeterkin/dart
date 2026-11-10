@@ -7,7 +7,7 @@ from ...core import assets
 from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.promql import to_label, with_threshold
 from . import ddquery as dq, spans
-from .logs import Untranslatable as LogsUntranslatable, logs_selectors
+from .logs import Untranslatable as LogsUntranslatable, group_label, logs_selectors
 
 _METRIC_MON = re.compile(
     r"^\s*(?P<tagg>avg|sum|min|max|last|percentile)\((?P<win>last_\w+)\)\s*:\s*(?P<expr>.+?)\s*"
@@ -224,7 +224,7 @@ class MonitorConverter:
             notes.append(f"log `{rollup[0]}` over a measure has no Dash0 query equivalent; no rule created. "
                          "Create a log-derived metric (signal to metrics) and alert on that")
             return None, m.group("cmp"), notes, "manual"
-        groups = [to_label(self.mapping.log_field(g.strip().strip('"'))) for g in chain.get("by", "").split(",") if g.strip().strip('"')]
+        groups = [group_label(g, self.mapping) for g in chain.get("by", "").split(",") if g.strip().strip('"')]
         win = chain.get("last", '"5m"').strip('"')
         if not re.fullmatch(r"\d+[smhdw]", win):
             raise dq.TranslationError(f"log monitor window `{win}` is not a duration")
