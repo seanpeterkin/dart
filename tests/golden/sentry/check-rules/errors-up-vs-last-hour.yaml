@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Errors up vs last hour
-        description: Errors up vs last hour
+        description: '[MIGRATION: approximated, created disabled; enable after checking] Sentry error events counted as OTel exception span events; exceptions recorded outside a span, or SDK-only errors, are missed; assumed service.name = project slug `web`; percent change against 1h earlier: like Sentry, the rule compares current / earlier × 100 with the threshold (140 = 40% higher, 60 = 40% lower) and skips windows whose earlier value is 0 | Errors up vs last hour'
         dash0-threshold-critical: '140'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
       labels:
         migrated_from: sentry
         source_id: '14'

@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Web error logs
-        description: Web error logs
+        description: '[MIGRATION: approximated, created disabled; enable after checking] Sentry log severity `error` (free text) mapped to Dash0 severity range ERROR; assumed service.name = project slug `web`; Sentry MEDIUM threshold 700 becomes the Dash0 critical threshold (no HIGH condition) | Web error logs'
         dash0-threshold-critical: '700'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
       labels:
         migrated_from: sentry
         source_id: '15'

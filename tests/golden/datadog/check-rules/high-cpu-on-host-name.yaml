@@ -13,13 +13,13 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: High CPU on {{ $labels.host_name }}
-        description: 'CPU is {{ $value | printf "%.2f" }} on {{ $labels.host_name }} (threshold {{ $__threshold }})
+        description: '[MIGRATION: approximated, created disabled; enable after checking] option `notify_no_data=True` not carried over; review in Dash0; option `renotify_interval=30` not carried over; review in Dash0 | CPU is {{ $value | printf "%.2f" }} on {{ $labels.host_name }} (threshold {{ $__threshold }})
 
           CPU warming up
 
           Notify'
         dash0-threshold-critical: '90'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
         dash0-threshold-degraded: '80'
       labels:
         migrated_from: datadog

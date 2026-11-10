@@ -517,7 +517,8 @@ def _metric(det, ctx):
     description = description if isinstance(description, str) and description.strip() else name
     doc, adjustments = assets.check_rule(
         ctx.source, name, name, entry["promql"], summary=name, description=description,
-        critical=critical, degraded=degraded, source_id=det.get("id", ""), enabled=enabled is True)
+        critical=critical, degraded=degraded, source_id=det.get("id", ""), enabled=enabled is True,
+        approximation_notes=list(entry["notes"]) if entry["status"] == APPROXIMATED else None)
     entry["notes"].extend(adjustments)
     asset.doc = doc
     return asset

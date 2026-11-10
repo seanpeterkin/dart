@@ -77,8 +77,9 @@ class MetricIssueTest(unittest.TestCase):
         self.assertEqual(r["expr"], 'histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", '
                                     'service_name="backend", deployment_environment_name="prod"}[15m]))) > $__threshold')
         ann = r["annotations"]
+        # approximated (sampled spans), so created disabled until someone checks it
         self.assertEqual((ann["dash0-threshold-critical"], ann["dash0-threshold-degraded"], ann["dash0-enabled"]),
-                         ("1.6", "0.25", "true"))
+                         ("1.6", "0.25", "false" if a.report["status"] == "approximated" else "true"))
         self.assertEqual(a.doc["spec"]["groups"][0]["interval"], "1m0s")
         rep = a.report
         self.assertEqual((rep["type"], rep["id"], a.source_id, rep["status"]),
@@ -200,7 +201,7 @@ class MetricIssueTest(unittest.TestCase):
         _, on = convert(det())
         _, off = convert(det(enabled=False))
         self.assertEqual(rule(off)["annotations"]["dash0-enabled"], "false")
-        self.assertFalse(rule(off)["annotations"]["description"].startswith("[MIGRATION"))
+        self.assertFalse(rule(off)["annotations"]["description"].startswith("[MIGRATION: needs review"))
         self.assertIn("disabled in Sentry", notes(off))
         self.assertEqual(off.report["status"], on.report["status"])
         _, missing = convert(det(enabled=DROP))

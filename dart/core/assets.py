@@ -127,12 +127,15 @@ def duration(secs):
 
 
 def check_rule(source, name, alert, expr, summary, description, critical, degraded=None,
-               labels=None, source_id="", review_notes=None, enabled=True):
+               labels=None, source_id="", review_notes=None, enabled=True, approximation_notes=None):
     """A PrometheusRule with one group and one rule, as Dash0 and its Terraform provider expect.
 
     `expr` already ends with `<comparison> $__threshold`, built with core.promql.with_threshold. `review_notes` (when given) means the
     translation needs a human: the rule is created disabled and the notes lead its description.
     `enabled=False` creates the rule disabled without review text (it was disabled in the source).
+    `approximation_notes` (when given) means the translation is approximate: the rule is created disabled, to be
+    enabled once someone has checked it, and the notes lead its description. An approximation can page on a
+    condition the source never alerted on, so no approximated rule starts enabled.
     Returns (doc, notes) where notes are adjustments the caller should report."""
     notes = []
     # Dash0: windows over 70 minutes need an evaluation interval of at least 5 minutes
@@ -144,13 +147,17 @@ def check_rule(source, name, alert, expr, summary, description, critical, degrad
         "summary": summary,
         "description": description,
         "dash0-threshold-critical": critical,
-        "dash0-enabled": "false" if review_notes is not None or not enabled else "true",
+        "dash0-enabled": ("false" if review_notes is not None or approximation_notes is not None or not enabled
+                          else "true"),
     }
     if degraded is not None:
         annotations["dash0-threshold-degraded"] = degraded
     if review_notes is not None:
         annotations["description"] = ("[MIGRATION: needs review, created disabled] " + "; ".join(review_notes + notes)
                                       + " | " + description)
+    elif approximation_notes is not None:
+        annotations["description"] = ("[MIGRATION: approximated, created disabled; enable after checking] "
+                                      + "; ".join(approximation_notes + notes) + " | " + description)
     doc = {
         "apiVersion": "monitoring.coreos.com/v1",
         "kind": "PrometheusRule",

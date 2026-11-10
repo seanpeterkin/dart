@@ -151,7 +151,7 @@ Open `dash0/datadog/migration-report.md`. It opens with totals, then lists every
 | Status | Meaning | What to do |
 | --- | --- | --- |
 | Translated | Same semantics as in Datadog | Spot-check a few, nothing else |
-| Approximated | Works, with a small difference the note describes (for example a dropped smoothing function) | Read the note and accept it or edit the YAML |
+| Approximated | Works, with a small difference the note describes (for example a dropped smoothing function). Monitors get a check rule created **disabled**, so an approximation never pages before someone has checked it | Read the note, accept it or edit the YAML, then enable the rule |
 | Needs review | No safe automatic equivalent. Dashboards get a Markdown placeholder panel explaining why; monitors get a check rule created **disabled** | Rebuild by hand, then enable |
 
 | Validation result | Meaning | What to do |
