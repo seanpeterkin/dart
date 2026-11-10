@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: API p95 latency
-        description: Checkout API is slow
+        description: '[MIGRATION: approximated, created disabled; enable after checking] assumed service.name = project slug `backend`; threshold 1600 ms → 1.6 s; threshold 250 ms → 0.25 s | Checkout API is slow'
         dash0-threshold-critical: '1.6'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
         dash0-threshold-degraded: '0.25'
       labels:
         migrated_from: sentry

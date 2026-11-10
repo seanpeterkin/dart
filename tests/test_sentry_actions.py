@@ -192,11 +192,13 @@ class LinkingTest(unittest.TestCase):
         self.assertIn("enabled state missing from export", joined(unknown))
         self.assertEqual(unknown.report["status"], "approximated")
 
-    def test_unroutable_action_keeps_the_rule_enabled_and_approximated(self):
+    def test_unroutable_action_keeps_the_rule_approximated_and_disabled(self):
+        """The rule is still written; approximated rules are created disabled until someone checks them."""
         a = linked(det(environment=None, workflowIds=["5"]), [wf(acts=[act("webhook", None, "hooks", integration=None)])])
         self.assertIsNotNone(a.doc)
         rule = a.doc["spec"]["groups"][0]["rules"][0]
-        self.assertEqual(rule["annotations"]["dash0-enabled"], "true")
+        self.assertEqual(rule["annotations"]["dash0-enabled"], "false")
+        self.assertTrue(rule["annotations"]["description"].startswith("[MIGRATION: approximated, created disabled"))
         bare = linked(det(workflowIds=["5"]), [wf(acts=[act("webhook", None, "hooks", integration=None)])], bare=True)
         self.assertEqual(bare.report["status"], "approximated")
         self.assertEqual(a.report["actions"], [{"workflow": "5", "type": "webhook", "target": "hooks",

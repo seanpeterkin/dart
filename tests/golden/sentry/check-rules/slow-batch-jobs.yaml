@@ -13,7 +13,7 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Slow batch jobs
-        description: Slow batch jobs
+        description: '[MIGRATION: approximated, created disabled; enable after checking] assumed service.name = project slug `backend`; threshold 3000 ms → 3 s; disabled in Sentry; evaluation interval raised to 5m (Dash0 requires it for windows over 70m) | Slow batch jobs'
         dash0-threshold-critical: '3'
         dash0-enabled: 'false'
       labels:

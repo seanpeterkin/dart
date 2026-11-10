@@ -177,7 +177,8 @@ class MonitorConverter:
                          or convert_message(name, self.mapping, kind=kind, metric=metric) or plain_name(name)),
             critical=assets.number(crit), degraded=assets.number(warn) if warn is not None else None,
             labels=labels, source_id=mon.get("id", ""),
-            review_notes=list(entry["notes"]) if status == "manual" else None)
+            review_notes=list(entry["notes"]) if status == "manual" else None,
+            approximation_notes=list(entry["notes"]) if status != "manual" and entry["status"] == "approximated" else None)
         entry["notes"].extend(adjustments)
         return doc, entry
 

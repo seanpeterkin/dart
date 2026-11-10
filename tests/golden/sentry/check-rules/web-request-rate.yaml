@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Web request rate
-        description: Web request rate
+        description: '[MIGRATION: approximated, created disabled; enable after checking] assumed service.name = project slug `web`; Sentry LOW threshold 300 not carried over (Dash0 has two levels); resolve threshold 300 (lte) not carried over; Dash0 resolves when the threshold is no longer crossed | Web request rate'
         dash0-threshold-critical: '900'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
         dash0-threshold-degraded: '500'
       labels:
         migrated_from: sentry

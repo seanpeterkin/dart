@@ -591,6 +591,23 @@ class BundleRobustnessTest(unittest.TestCase):
         self.assertIn("is not a directory", str(cm.exception.code))
 
 
+class RuleEnablingTest(unittest.TestCase):
+    """Approximated rules are created disabled: an approximation can page on a condition the source never
+    alerted on, so it starts off until someone has checked it (2026-11-10)."""
+
+    def rule(self, query, **opts):
+        doc, e = convert(query, **opts)
+        return doc["spec"]["groups"][0]["rules"][0]["annotations"], e
+
+    def test_translated_on_approximated_off_with_the_reason(self):
+        ann, e = self.rule("avg(last_5m):avg:system.cpu.user{host:a} > 90")
+        self.assertEqual((e["status"], ann["dash0-enabled"]), ("translated", "true"))
+        ann, e = self.rule("avg(last_5m):avg:x.unknown{*} > 1")
+        self.assertEqual((e["status"], ann["dash0-enabled"]), ("approximated", "false"))
+        self.assertTrue(ann["description"].startswith("[MIGRATION: approximated, created disabled; enable after checking] "))
+        self.assertIn("assumed gauge", ann["description"])
+
+
 class CoverageFixesTest(unittest.TestCase):
     """Datadog features DART refused or got wrong, found on DataDog/integrations-core (2026-11-09)."""
 

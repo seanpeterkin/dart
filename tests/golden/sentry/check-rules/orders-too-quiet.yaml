@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Orders too quiet
-        description: Orders too quiet
+        description: '[MIGRATION: approximated, created disabled; enable after checking] assumed service.name = project slug `backend` | Orders too quiet'
         dash0-threshold-critical: '10'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
         dash0-threshold-degraded: '20'
       labels:
         migrated_from: sentry

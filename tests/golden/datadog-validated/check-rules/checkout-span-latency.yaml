@@ -13,9 +13,9 @@ spec:
       keep_firing_for: 0s
       annotations:
         summary: Checkout span latency
-        description: Checkout is slow
+        description: '[MIGRATION: approximated, created disabled; enable after checking] Datadog span queries read indexed spans (its retention filters decide which); Dash0 counts the spans it stores, after its sampling rules, so counts can differ and a count threshold tuned on Datadog''s indexed spans may need retuning; span duration in nanoseconds, as Datadog''s threshold | Checkout is slow'
         dash0-threshold-critical: '1500000000'
-        dash0-enabled: 'true'
+        dash0-enabled: 'false'
       labels:
         migrated_from: datadog
         source_id: '1000013'
