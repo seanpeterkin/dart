@@ -116,8 +116,8 @@
           "queries": [
             {
               "source": "logs: status:error env:$env.value -\"health check\"",
-              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", $env}[$__interval]))",
-              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", deployment_environment_name=\"prod\"}[5m]))"
+              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", $env}[$__interval]))",
+              "validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", deployment_environment_name=\"prod\"}[5m]))"
             }
           ],
           "panel_id": "error-logs-by-service"
@@ -144,7 +144,7 @@
           "queries": [
             {
               "source": "logs: service:checkout (status:error OR status:warn) @http.status_code:5* \"timeout\"",
-              "promql": "LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]"
+              "promql": "LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]"
             }
           ],
           "panel_id": "checkout-errors"
@@ -416,7 +416,7 @@
       "query": "logs(\"service:checkout status:error -\\\"health check\\\"\").index(\"*\").rollup(\"count\").by(\"service\").last(\"15m\") > 100",
       "status": "translated",
       "notes": [],
-      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m])) > $__threshold",
+      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m])) > $__threshold",
       "channels": [
         {
           "handle": "@webhook-incident-bot",
@@ -425,7 +425,7 @@
         }
       ],
       "file": "checkout-error-logs.yaml",
-      "promql_validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m]))"
+      "promql_validate": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m]))"
     },
     {
       "name": "Checkout p95 latency",
@@ -884,7 +884,7 @@
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
     },
-    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", deployment_environment_name=\"prod\"}[5m]))": {
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", deployment_environment_name=\"prod\"}[5m]))": {
       "result": "error",
       "series": 0,
       "error": "bad_data: 1:2: parse error: unexpected identifier"
@@ -924,9 +924,9 @@
       "series": 3,
       "error": null
     },
-    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m]))": {
-      "result": "data",
-      "series": 3,
+    "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m]))": {
+      "result": "empty",
+      "series": 0,
       "error": null
     },
     "histogram_quantile(0.95, sum (rate({otel_metric_name=\"dash0.spans.red\", otel_span_kind=\"SERVER\", service_name=\"checkout\", deployment_environment_name=\"prod\"}[10m])))": {

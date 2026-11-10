@@ -246,6 +246,11 @@ def check_variables(q, error):
         raise error("an OR with a template variable has no single Dash0 filter")
 
 
+def group_label(facet, mapping):
+    """The `dash0.logs` label a log facet groups by: `status` is the log severity, not an attribute."""
+    facet = facet.strip().strip('"')
+    return core_logs.to_label(core_logs.SEVERITY if facet == "status" else mapping.log_field(facet))
+
 def logs_selectors(q, mapping, notes, extra=None):
     """Datadog log search -> `dash0.logs` selectors, one per alternative (a union when the search ORs
     different fields). `$var` template variables become Dash0 filter variables."""

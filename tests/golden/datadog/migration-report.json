@@ -109,7 +109,7 @@
           "queries": [
             {
               "source": "logs: status:error env:$env.value -\"health check\"",
-              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", $env}[$__interval]))"
+              "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\", $env}[$__interval]))"
             }
           ],
           "panel_id": "error-logs-by-service"
@@ -136,7 +136,7 @@
           "queries": [
             {
               "source": "logs: service:checkout (status:error OR status:warn) @http.status_code:5* \"timeout\"",
-              "promql": "LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]"
+              "promql": "LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]"
             }
           ],
           "panel_id": "checkout-errors"
@@ -400,7 +400,7 @@
       "query": "logs(\"service:checkout status:error -\\\"health check\\\"\").index(\"*\").rollup(\"count\").by(\"service\").last(\"15m\") > 100",
       "status": "translated",
       "notes": [],
-      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=~\"^(?:ERROR|FATAL)$\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m])) > $__threshold",
+      "promql": "sum by (service_name) (increase({otel_metric_name=\"dash0.logs\", service_name=\"checkout\", otel_log_severity_range=\"ERROR\", otel_log_body!~\"(?i)^(?:.*health check.*)$\"}[15m])) > $__threshold",
       "channels": [
         {
           "handle": "@webhook-incident-bot",

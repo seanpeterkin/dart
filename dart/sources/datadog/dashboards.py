@@ -5,10 +5,10 @@ import re
 from ...core import assets
 from ...core.eventquery import SPAN_DURATION_METRIC, build
 from ...core.logs import logtable_columns, logtable_plugin, logtable_query
-from ...core.promql import anchored, quote, to_label, wildcard_regex
+from ...core.promql import anchored, quote, wildcard_regex
 from . import ddquery as dq
 from . import spans
-from .logs import Untranslatable as LogsUntranslatable, logs_selectors, logtable_filters
+from .logs import Untranslatable as LogsUntranslatable, group_label, logs_selectors, logtable_filters
 
 DD_COLS = 12   # Datadog grid width
 UNSUPPORTED_WIDGETS = {
@@ -25,7 +25,6 @@ UNSUPPORTED_WIDGETS = {
     "iframe": "iframes are not supported in Dash0 dashboards",
     "image": "images are not supported in Dash0 dashboards",
     "funnel": "RUM funnels need the Dash0 Web SDK",
-    "list_stream": "List streams are replaced by the Dash0 Spans / Logs explorers",
     "topology_map": "Use the Dash0 service map",
 }
 
@@ -70,9 +69,19 @@ def _group_children(d):
 _VAR_REF = re.compile(r"(?:@?[\w.\-]+:)?\$([A-Za-z_]\w*)(?:\.value)?\b")
 
 
-def _without_undeclared_variables(w, declared):
+def _with_prefix(tv):
+    """A free-form variable (no `prefix`) holds a whole `key:value` tag. With such a default it is a variable
+    on that key; without one Dash0 has no equivalent (see _without_undeclared_variables)."""
+    if tv.get("prefix") or not isinstance(tv.get("default"), str) or ":" not in tv["default"]:
+        return tv
+    key, value = tv["default"].split(":", 1)
+    return {**tv, "prefix": key.strip(), "default": value.strip()}
+
+
+def _without_undeclared_variables(w, declared, free_form=()):
     """A widget whose queries reference `$nope`, a variable the dashboard does not define, with that filter
-    removed and a note. Left in, it would be invalid PromQL; Datadog itself has no value for it."""
+    removed and a note. Left in, it would be invalid PromQL; Datadog itself has no value for it. A free-form
+    variable without a `key:value` default has no Dash0 equivalent and is removed the same way."""
     d = w.get("definition") if isinstance(w.get("definition"), dict) else {}
     if not d or "requests" not in d and d.get("type") != "group":
         return w
@@ -89,10 +98,16 @@ def _without_undeclared_variables(w, declared):
     requests = json.loads(_VAR_REF.sub(drop, json.dumps(d["requests"])))
     if not missing:
         return w
-    note = ", ".join(f"`${n}`" for n in sorted(missing))
-    return {**w, "definition": {**d, "requests": requests},
-            "_dart_notes": list(w.get("_dart_notes") or []) +
-            [f"{note} is not a variable of this dashboard; its filter was removed, so the panel is unfiltered there"]}
+    notes = []
+    undefined = ", ".join(f"`${n}`" for n in sorted(missing - set(free_form)))
+    if undefined:
+        notes.append(f"{undefined} is not a variable of this dashboard; its filter was removed, so the panel is "
+                     "unfiltered there")
+    free = ", ".join(f"`${n}`" for n in sorted(missing & set(free_form)))
+    if free:
+        notes.append(f"{free} is a free-form variable (a whole `key:value` tag, no default to take the key from); "
+                     "Dash0 filter variables filter one attribute, so its filter was removed")
+    return {**w, "definition": {**d, "requests": requests}, "_dart_notes": list(w.get("_dart_notes") or []) + notes}
 
 _IDENT = re.compile(r"[A-Za-z_]\w*")
 
@@ -151,7 +166,10 @@ class DashboardConverter:
 
     def _convert(self, dd):
         self.panels, self.report, self.layouts, self.variable_matchers = {}, [], [], {}
-        tvars = [tv for tv in dd.get("template_variables") or [] if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
+        tvars = [_with_prefix(tv) for tv in dd.get("template_variables") or []
+                 if isinstance(tv, dict) and isinstance(tv.get("name"), str)]
+        free_form = {tv["name"] for tv in tvars if not tv.get("prefix")}
+        tvars = [tv for tv in tvars if tv.get("prefix")]
         widgets = dd.get("widgets") if isinstance(dd.get("widgets"), list) else []
         for i, w in enumerate(widgets):
             if not isinstance(w, dict):
@@ -160,7 +178,7 @@ class DashboardConverter:
         dd = {**dd, "template_variables": tvars, "widgets": [w for w in widgets if isinstance(w, dict)]}
         dd, tvars = _identifier_variables(dd, tvars)
         self.template_vars = {tv["name"]: tv for tv in tvars}
-        dd = {**dd, "widgets": [_without_undeclared_variables(w, self.template_vars) for w in dd["widgets"]]}
+        dd = {**dd, "widgets": [_without_undeclared_variables(w, self.template_vars, free_form) for w in dd["widgets"]]}
         free = dd.get("layout_type") == "free"
         top_items = []
         auto = assets.AutoLayout()
@@ -256,13 +274,15 @@ class DashboardConverter:
             return assets.markdown_panel(title or t, f"**Datadog `{t}` widget not migrated.**\n\n{UNSUPPORTED_WIDGETS[t]}.")
         if t == "log_stream":
             return self._log_stream(d, entry)
+        if t == "list_stream":
+            return self._list_stream(d, entry)
         if t in ("timeseries", "query_value", "toplist", "query_table", "sunburst", "change", "heatmap",
                  "distribution", "scatterplot", "geomap", "treemap"):
             queries = self._requests(d, entry, t)
             if not queries and entry["status"] == "manual":
                 return assets.markdown_panel(title or t, "**Not migrated automatically.**\n\n" + "\n".join(f"- {n}" for n in entry["notes"]))
             plugin = self._plugin(t, d, entry)
-            if t == "query_value" and self._event_range:
+            if t in ("query_value", "sunburst") and self._event_range:
                 plugin["spec"]["calculation"] = "last-number"   # the query already covers the whole range
             if t == "query_value" and plugin["spec"]["calculation"] == "sum" and any(
                     "/" in q["source"].split("where")[0] for q in entry["queries"]):
@@ -299,7 +319,10 @@ class DashboardConverter:
                 entry["notes"].append("change widget shown as a table of current values")
             return assets.table_plugin()
         if t == "sunburst":
-            return {"kind": "PieChart", "spec": {"calculation": "sum", "format": {"unit": "decimal", "shortValues": True}}}
+            agg = (d.get("requests") or [{}])[0]
+            agg = agg.get("aggregator") or (agg.get("queries") or [{}])[0].get("aggregator") or "sum"
+            calc = {"avg": "mean", "sum": "sum", "last": "last-number", "max": "max", "min": "min"}.get(agg, "sum")
+            return {"kind": "PieChart", "spec": {"calculation": calc, "format": {"unit": "decimal", "shortValues": True}}}
         if t in ("heatmap", "distribution"):
             entry["status"] = "approximated" if entry["status"] == "translated" else entry["status"]
             entry["notes"].append(f"{t} rendered as a time series of the query (Dash0HeatmapChart needs a histogram "
@@ -349,6 +372,15 @@ class DashboardConverter:
                         continue  # already reported above; translating it would only add a misleading parse error
                     if formula in log_qs:
                         out.append(self._log_count(log_qs[formula], entry, wtype))
+                        continue
+                    for n, lq in log_qs.items():   # a formula over log queries: each one is an operand
+                        if n not in refs and re.search(rf"\b{re.escape(n)}\b", formula):
+                            raw = self._log_raw(lq, entry, wtype)
+                            if raw is None:
+                                unsupported.add(n)
+                            else:
+                                refs[n] = raw
+                    if any(re.search(rf"\b{re.escape(n)}\b", formula) for n in unsupported):
                         continue
                     out.append(self._one(dq.parse(formula), refs, entry, _expand(formula, r["queries"]), wtype,
                                          alias=f.get("alias")))
@@ -435,16 +467,20 @@ class DashboardConverter:
         return dq.Raw(finish(built.expr), list(built.groups),
                       shifted=lambda off: finish(build(eq, window, offset=off, latency_metric=SPAN_DURATION_METRIC).expr))
 
-    def _log_count(self, q, entry, wtype=None):
+    def _log_expr(self, q, entry, wtype, offset=""):
+        """A `logs` query -> (PromQL, groups), or None with the entry marked for review. `count` counts
+        logs; `cardinality` counts the distinct values of a facet."""
         notes = []
-        agg = (q.get("compute") or {}).get("aggregation", "count")
-        if agg != "count":
+        compute = q.get("compute") or {}
+        agg = compute.get("aggregation", "count")
+        facet = compute.get("metric")
+        if agg not in ("count", "cardinality") or (agg == "cardinality" and not isinstance(facet, str)):
             # A count chart would look valid but answer a different question; leave a placeholder instead.
             entry["status"] = "manual"
             entry["notes"].append(f"log `{agg}` over a measure has no Dash0 query equivalent; "
                                   "create a log-derived metric (signal to metrics) and chart that")
             return None
-        groups = [to_label(self.mapping.log_field(g["facet"])) for g in _group_by(q)]
+        groups = [group_label(g["facet"], self.mapping) for g in _group_by(q)]
         try:
             sels = logs_selectors((q.get("search") or {}).get("query", ""), self.mapping, notes)
         except LogsUntranslatable as e:
@@ -453,13 +489,34 @@ class DashboardConverter:
             return None
         by = f" by ({', '.join(groups)})" if groups else ""
         window = self._event_window(wtype)
-        expr = f"sum{by} ({dq._each(lambda s: f'increase({s}[{window}])', sels)})"
+        shift = f" offset {offset}" if offset else ""
+        if agg == "cardinality":   # distinct values: one series per value that had logs, counted
+            attr = group_label(facet, self.mapping)
+            inner = f"sum by ({', '.join(groups + [attr])}) ({dq._each(lambda s: f'increase({s}[{window}]{shift})', sels)})"
+            expr = f"count{by} ({inner} > 0)"
+        else:
+            expr = f"sum{by} ({dq._each(lambda s: f'increase({s}[{window}]{shift})', sels)})"
         if notes and entry["status"] == "translated":
             entry["status"] = "approximated"
+        entry["notes"].extend(n for n in notes if n not in entry["notes"])
+        return expr, groups
+
+    def _log_raw(self, q, entry, wtype):
+        """A `logs` query as a formula operand (dq.Raw), like a span query; None when it has no equivalent."""
+        built = self._log_expr(q, entry, wtype)
+        if built is None:
+            return None
+        expr, groups = built
+        return dq.Raw(expr, list(groups), shifted=lambda off: self._log_expr(q, entry, wtype, offset=off)[0])
+
+    def _log_count(self, q, entry, wtype=None):
+        built = self._log_expr(q, entry, wtype)
+        if built is None:
+            return None
+        expr, groups = built
         limit = _top_limit(q, wtype)
         if limit:
             expr = f"topk({limit}, {expr})"
-        entry["notes"].extend(notes)
         entry["queries"].append({"source": f"logs: {(q.get('search') or {}).get('query', '')}", "promql": expr})
         spec = {"query": expr}
         if groups:
@@ -478,6 +535,22 @@ class DashboardConverter:
                 lines.append({"kind": "TimeSeriesQuery", "spec": {"plugin": {"kind": "PrometheusTimeSeriesQuery", "spec": {
                     "query": f"histogram_quantile({p}, {m.group(1)})", "seriesNameFormat": f"p{int(float(p) * 100)}"}}}})
         return lines
+
+    def _list_stream(self, d, entry):
+        """A list stream widget: a `logs_stream` request is a log table; other streams (issues, audit, RUM,
+        traces) are Dash0 explorer views."""
+        req = (d.get("requests") or [{}])[0] if isinstance(d.get("requests"), list) else {}
+        query = req.get("query") if isinstance(req.get("query"), dict) else {}
+        source = query.get("data_source")
+        if source != "logs_stream":
+            entry["status"] = "manual"
+            note = f"`{source}` list streams are replaced by the Dash0 explorers"
+            entry["notes"].append(note)
+            return assets.markdown_panel(d.get("title") or "List stream", f"**Datadog list stream not migrated.**\n\n{note}.")
+        columns = [c.get("field") for c in req.get("columns") or [] if isinstance(c, dict) and isinstance(c.get("field"), str)]
+        columns = [c for c in columns if c not in ("status_line", "timestamp", "content", "message")]
+        return self._log_stream({"title": d.get("title"), "query": query.get("query_string") or "", "columns": columns},
+                                entry)
 
     def _log_stream(self, d, entry):
         notes = []
@@ -514,7 +587,7 @@ class DashboardConverter:
                     "width": max(2, lay["width"] * 2), "height": max(3, lay["height"] * 2)}
         t = w.get("definition", {}).get("type")
         width, height = (8, 5) if t in ("query_value", "note", "free_text") else (12, 8)
-        if t == "log_stream":
+        if t in ("log_stream", "list_stream"):
             width, height = 24, 10
         if lay:
             width, height = max(2, int(lay["width"]) * 2), max(3, int(lay["height"]) * 2)

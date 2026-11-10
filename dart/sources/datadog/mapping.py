@@ -102,8 +102,9 @@ DEFAULTS = {
     # true when every span reaches Dash0 unsampled: trace.* translations that read stored spans are exact
     "apm_unsampled": False,
     "log_status": {
-        "error": "~ERROR|FATAL",
-        "err": "~ERROR|FATAL",
+        # the Datadog exporter sends OTel FATAL as `fatal`, which Datadog files as `emergency`
+        "error": "ERROR",
+        "err": "ERROR",
         "critical": "FATAL", "emergency": "FATAL", "alert": "FATAL",
         "warn": "WARN", "warning": "WARN",
         "info": "INFO", "notice": "INFO",

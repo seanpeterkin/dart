@@ -41,7 +41,7 @@ Channels: `@oncall@example.com`, `@opsgenie-payments`, `@slack-ops-alerts`
 
 ### ✅ Checkout error logs
 Datadog (log alert): `logs("service:checkout status:error -\"health check\"").index("*").rollup("count").by("service").last("15m") > 100`  
-Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range=~"^(?:ERROR|FATAL)$", otel_log_body!~"(?i)^(?:.*health check.*)$"}[15m])) > $__threshold`  
+Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", service_name="checkout", otel_log_severity_range="ERROR", otel_log_body!~"(?i)^(?:.*health check.*)$"}[15m])) > $__threshold`  
 Channels: `@webhook-incident-bot`
 
 ### ✅ Checkout p95 latency
@@ -151,10 +151,10 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
   Dash0: `histogram_avg(sum (rate({otel_metric_name="checkout.request.duration", $env}[$__interval])))`
 - **Error logs by service**  
   Datadog: `logs: status:error env:$env.value -"health check"`  
-  Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"^(?:ERROR|FATAL)$", otel_log_body!~"(?i)^(?:.*health check.*)$", $env}[$__interval]))`
+  Dash0: `sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range="ERROR", otel_log_body!~"(?i)^(?:.*health check.*)$", $env}[$__interval]))`
 - **Checkout errors**  
   Datadog: `logs: service:checkout (status:error OR status:warn) @http.status_code:5* "timeout"`  
-  Dash0: `LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'FATAL', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]`
+  Dash0: `LogTable filters: [{'key': 'service.name', 'operator': 'is', 'value': 'checkout'}, {'key': 'otel.log.severity.range', 'operator': 'is_one_of', 'values': ['ERROR', 'WARN']}, {'key': 'http.status_code', 'operator': 'starts_with', 'value': '5'}, {'key': 'otel.log.body', 'operator': 'contains', 'value': 'timeout'}]`
 - **Span error rate by endpoint**  
   Datadog: `100 * errors / hits  where errors = service:checkout status:error env:$env; hits = service:checkout env:$env`  
   Dash0: `((100) * (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", otel_span_status_code="ERROR", $env}[$__interval])))) / (sum by (dash0_operation_name) (increase({otel_metric_name="dash0.spans", service_name="checkout", $env}[$__interval])))`

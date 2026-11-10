@@ -161,13 +161,13 @@ class SpanTest(unittest.TestCase):
 class LogTest(unittest.TestCase):
     def test_or_across_fields_is_a_union(self):
         e = log_alert('logs("(service:w OR @peer.service:w) status:error").index("*").rollup("count").last("5m") > 1')
-        self.assertIn('increase({otel_metric_name="dash0.logs", service_name="w", otel_log_severity_range=~"^(?:ERROR|FATAL)$"}[5m]) or '
-                      'increase({otel_metric_name="dash0.logs", peer_service="w", otel_log_severity_range=~"^(?:ERROR|FATAL)$"}[5m])',
+        self.assertIn('increase({otel_metric_name="dash0.logs", service_name="w", otel_log_severity_range="ERROR"}[5m]) or '
+                      'increase({otel_metric_name="dash0.logs", peer_service="w", otel_log_severity_range="ERROR"}[5m])',
                       e["promql"])
 
     def test_grouping_kept_and_precedence_flagged(self):
         e = log_alert('logs("service:checkout (status:error OR status:warn)").index("*").rollup("count").last("5m") > 1')
-        self.assertIn('otel_log_severity_range=~"^(?:ERROR|FATAL|WARN)$"', e["promql"])
+        self.assertIn('otel_log_severity_range=~"^(?:ERROR|WARN)$"', e["promql"])
         self.assertNotIn(" or ", e["promql"])
         e = log_alert('logs("service:a OR service:b status:error").index("*").rollup("count").last("5m") > 1')
         self.assertEqual(e["status"], "approximated")
@@ -480,6 +480,19 @@ class RobustnessFixesTest(unittest.TestCase):
         self.assertEqual(widgets[0]["status"], "approximated")
         self.assertIn("`$nope` is not a variable", notes(widgets[0]))
 
+    def test_free_form_variables(self):
+        """A variable without a prefix holds a whole tag; it became an `is_set` filter on an attribute literally
+        named after the variable, which empties every panel using it."""
+        w = [{"definition": {"type": "timeseries", "title": "w", "requests": [{"q": "avg:x.gauge{$scope}"}]}}]
+        doc, widgets = self.dash(w, [{"name": "scope", "default": "env:prod"}])
+        spec = doc["spec"]["variables"][0]["spec"]
+        self.assertEqual((spec["attributeKey"], spec["values"]), ("deployment.environment.name", ["prod"]))
+        self.assertIn("$scope", widgets[0]["queries"][0]["promql"])
+        doc, widgets = self.dash(w, [{"name": "scope", "default": "*"}])
+        self.assertEqual(doc["spec"].get("variables", []), [])
+        self.assertNotIn("$scope", widgets[0]["queries"][0]["promql"])
+        self.assertIn("free-form variable", notes(widgets[0]))
+
     def test_log_group_by_object_form(self):
         q = {"data_source": "logs", "name": "q", "indexes": ["*"], "search": {"query": "service:web"},
              "compute": {"aggregation": "count"}, "group_by": {"fields": ["service"], "limit": 10}}
@@ -576,6 +589,68 @@ class BundleRobustnessTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(io.StringIO()):
             cli.main(["convert", "datadog", "--bundle", self.b, "--out", out, "--dataset", "t"])
         self.assertIn("is not a directory", str(cm.exception.code))
+
+
+class CoverageFixesTest(unittest.TestCase):
+    """Datadog features DART refused or got wrong, found on DataDog/integrations-core (2026-11-09)."""
+
+    def dash(self, definition):
+        dd = {"id": "d", "title": "D", "layout_type": "ordered", "widgets": [{"definition": definition}]}
+        return DashboardConverter(mapping(), {}, SOURCE.info).convert(dd)
+
+    @staticmethod
+    def logq(name, search, agg="count", metric=None, group_by=()):
+        return {"data_source": "logs", "name": name, "indexes": ["*"], "search": {"query": search},
+                "compute": {"aggregation": agg, **({"metric": metric} if metric else {})},
+                "group_by": [{"facet": g} for g in group_by]}
+
+    def test_list_stream_of_logs_is_a_log_table(self):
+        doc, widgets = self.dash({"type": "list_stream", "title": "errors", "requests": [{
+            "columns": [{"field": "status_line"}, {"field": "timestamp"}, {"field": "host"}, {"field": "@http.url"}],
+            "query": {"data_source": "logs_stream", "query_string": "service:web status:error", "indexes": []},
+            "response_format": "event_list"}]})
+        self.assertEqual(widgets[0]["status"], "translated")
+        panel = next(iter(doc["spec"]["panels"].values()))
+        self.assertIn("LogTable", json.dumps(panel))
+        self.assertIn("http.url", json.dumps(panel))
+        _, widgets = self.dash({"type": "list_stream", "title": "issues", "requests": [{
+            "query": {"data_source": "issue_stream", "query_string": ""}, "response_format": "event_list"}]})
+        self.assertEqual(widgets[0]["status"], "manual")
+
+    def test_formulas_over_log_queries(self):
+        _, widgets = self.dash({"type": "timeseries", "title": "error %", "requests": [{
+            "response_format": "timeseries", "formulas": [{"formula": "100 * errors / total"}],
+            "queries": [self.logq("errors", "service:web status:error"), self.logq("total", "service:web")]}]})
+        self.assertEqual(widgets[0]["status"], "translated")
+        e = widgets[0]["queries"][0]["promql"]
+        self.assertIn('otel_log_severity_range="ERROR"', e)
+        self.assertEqual(e.count("increase({otel_metric_name=\"dash0.logs\""), 2)
+
+    def test_log_cardinality_counts_distinct_values(self):
+        _, widgets = self.dash({"type": "query_value", "title": "users", "requests": [{
+            "response_format": "scalar", "formulas": [{"formula": "q"}],
+            "queries": [self.logq("q", "service:web", "cardinality", "@usr.id")]}]})
+        self.assertEqual(widgets[0]["queries"][0]["promql"],
+                         'count (sum by (usr_id) (increase({otel_metric_name="dash0.logs", service_name="web"}[$__range])) > 0)')
+
+    def test_log_group_by_status_is_the_severity(self):
+        _, widgets = self.dash({"type": "timeseries", "title": "by status", "requests": [{
+            "response_format": "timeseries", "formulas": [{"formula": "q"}],
+            "queries": [self.logq("q", "service:web", group_by=["status"])]}]})
+        self.assertIn("sum by (otel_log_severity_range)", widgets[0]["queries"][0]["promql"])
+
+    def test_status_error_is_error_only(self):
+        """The Datadog exporter sends OTel FATAL logs as `fatal`, which Datadog files as `emergency`."""
+        from dart.sources.datadog.logs import logs_selector
+        self.assertIn('otel_log_severity_range="ERROR"', logs_selector("status:error", mapping(), []))
+        self.assertIn('otel_log_severity_range="FATAL"', logs_selector("status:emergency", mapping(), []))
+
+    def test_sunburst_of_events_reads_the_whole_range_once(self):
+        doc, _ = self.dash({"type": "sunburst", "title": "s", "requests": [{
+            "response_format": "scalar", "formulas": [{"formula": "q"}],
+            "queries": [self.logq("q", "service:web", group_by=["service"])]}]})
+        panel = next(iter(doc["spec"]["panels"].values()))
+        self.assertEqual(panel["spec"]["plugin"]["spec"]["calculation"], "last-number")
 
 
 if __name__ == "__main__":

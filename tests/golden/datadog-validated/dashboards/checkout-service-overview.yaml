@@ -293,7 +293,7 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range=~"^(?:ERROR|FATAL)$", otel_log_body!~"(?i)^(?:.*health check.*)$", $env}[$__interval]))
+                query: sum by (service_name) (increase({otel_metric_name="dash0.logs", otel_log_severity_range="ERROR", otel_log_body!~"(?i)^(?:.*health check.*)$", $env}[$__interval]))
                 seriesNameFormat: '{{service_name}}'
     avg-payment-duration-logs:
       kind: Panel
@@ -341,7 +341,6 @@ spec:
               operator: is_one_of
               values:
               - ERROR
-              - FATAL
               - WARN
             - key: http.status_code
               operator: starts_with
