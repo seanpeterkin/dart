@@ -16,7 +16,7 @@
           "queries": [
             {
               "source": "sum:app.requests{*}",
-              "promql": "sum ({otel_metric_name=\"app.requests\"})"
+              "promql": "sum (avg_over_time({otel_metric_name=\"app.requests\"}[$__interval]))"
             }
           ],
           "panel_id": "requests"

@@ -161,14 +161,14 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: 100 * avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env})
+                query: 100 * avg by (host_name) (avg_over_time({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env}[$__interval]))
                 seriesNameFormat: '{{host_name}}'
         - kind: TimeSeriesQuery
           spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: avg ({otel_metric_name="system.cpu.load_average.1m", $env})
+                query: avg (avg_over_time({otel_metric_name="system.cpu.load_average.1m", $env}[$__interval]))
     order-conversion:
       kind: Panel
       spec:

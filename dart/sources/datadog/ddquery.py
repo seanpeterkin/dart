@@ -10,6 +10,7 @@ The output is PromQL that selects OTel metrics by `otel_metric_name`, which is
 how Dash0 stores everything it ingests over OTLP, with Datadog tag names mapped
 back to the OTel attribute names they came from.
 """
+import dataclasses
 import fnmatch
 import math
 import re
@@ -484,12 +485,14 @@ class Ctx:
     window: str = "$__interval"      # range for rate/increase
     time_agg: Optional[str] = None   # monitor time aggregation: avg|sum|min|max|last|percentile
     metric_types: dict = field(default_factory=dict)
+    metric_units: dict = field(default_factory=dict)   # Datadog metric -> its unit (byte, mebibyte, ...)
     refs: dict = field(default_factory=dict)   # formula name -> AST
     notes: list = field(default_factory=list)
     status: str = "translated"       # translated | approximated | manual
     offset: str = ""
     group_labels: list = field(default_factory=list)
     metric: Optional[str] = None     # the Datadog metric being translated (for per-metric tag mappings)
+    per_step: bool = False           # monitor formula leaves: one value per `window` step (see translate_monitor)
 
     def approx(self, note):
         self.notes.append(note)
@@ -714,9 +717,11 @@ def translate_mq(mq: MQ, ctx: Ctx) -> PQ:
     sp = SPACE.get(agg, "avg")
     if rollup:
         method = rollup[0]
-        if method in TIME_FN and rollup_secs:
-            e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[method]}({_rng(s, rollup_secs, ctx)})', sels)})"
-            return PQ(_over_window(e, ctx, rollup_secs), groups)
+        # `.rollup(max)` without an interval: the method over each chart point or monitor step
+        bucket = rollup_secs or (ctx.window if ctx.mode == "dashboard" or ctx.per_step else "1m")
+        if method in TIME_FN:
+            e = f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[method]}({_rng(s, bucket, ctx)})', sels)})"
+            return PQ(_over_window(e, ctx, bucket), groups)
         ctx.approx(f"`.rollup({', '.join(rollup)})` approximated")
     return PQ(_gauge_over_window(sp, groups, sels, ctx), groups)
 
@@ -729,6 +734,10 @@ _COMMUTES = {("avg", "avg"), ("avg", "sum"), ("max", "max"), ("min", "min")}
 
 def _gauge_over_window(sp, groups, sels, ctx):
     t = ctx.time_agg
+    if ctx.per_step or ctx.mode == "dashboard":
+        # a formula leaf, or a chart point: the average of each step, as Datadog's default gauge rollup
+        # (an instant selector reads one sample; measured live, a queue-depth panel read 10% high)
+        return f"{sp}{_by(groups)} ({_each(lambda s: f'avg_over_time({_rng(s, ctx.window, ctx)})', sels)})"
     if ctx.mode == "monitor" and (t, sp) in _COMMUTES:
         return f"{sp}{_by(groups)} ({_each(lambda s: f'{TIME_FN[t]}({_rng(s, ctx.window, ctx)})', sels)})"
     return _over_window(f"{sp}{_by(groups)} ({_each(lambda s: _inst(s, ctx), sels)})", ctx)
@@ -779,13 +788,12 @@ def _translate_host(mq, agg, mods, hm, ctx):
              .replace("{by}", ", ".join(groups)).replace("{filters}", filt).replace("{agg}", sp))
         e = anchor_regexes(e.replace(" by ()", ""))
         e = re.sub(r"by \(([^)]*)\)", lambda m: "by (" + ", ".join(dict.fromkeys(x.strip() for x in m.group(1).split(","))) + ")", e)
-        return PQ(_over_window(e, ctx), groups)
+        return PQ(_over_window(_host_unit(e, hm, agg, mq.metric, ctx), ctx), groups)
     sels = selectors(hm["otel"], mq, ctx, extra=extra)
-    scale = hm.get("scale")
     rollup = mods.get("rollup") or []
     rollup_secs = _rollup_secs(rollup)
     if hm.get("kind") == "counter":
-        csp = sp if sp != "avg" else "sum"
+        csp = sp   # Datadog averages the per-device rates for `avg:` (3 interfaces: their mean, not their sum)
         if _per_bucket(ctx) and ctx.time_agg != "avg":   # max(last_1h) of a rate: the max of per-minute rates
             step = rollup_secs or "1m"
             e = _over_window(f"{csp}{_by(groups)} ({_each(lambda s: f'rate({_rng(s, step, ctx)})', sels)})", ctx, step)
@@ -797,9 +805,42 @@ def _translate_host(mq, agg, mods, hm, ctx):
         e = _over_window(e, ctx, rollup_secs)
     else:
         e = _gauge_over_window(sp, groups, sels, ctx)
-    if scale and agg != "count":   # `count:` counts series; scaling their values does not change it
-        e = f"{scale} * {e}"
-    return PQ(e, groups)
+    return PQ(_host_unit(e, hm, agg, mq.metric, ctx), groups)
+
+
+_BYTE_UNITS = {"byte": 1, "kibibyte": 1024, "mebibyte": 1048576, "gibibyte": 1073741824,
+               "kilobyte": 1000, "megabyte": 1000000, "gigabyte": 1000000000}
+
+
+def _host_unit(e, hm, agg, metric, ctx):
+    """A host metric's `scale` (fraction -> percent) and unit. OTel reports bytes; Datadog has the same metric
+    in bytes from the Datadog exporter but in MiB or KiB from the Datadog Agent, so a `bytes` row is divided by
+    the unit Datadog's metric metadata names (`divide` in the mapping file overrides it). `count:` counts
+    series; scaling their values does not change it."""
+    if agg == "count":
+        return e
+    if hm.get("scale"):
+        e = f"{hm['scale']} * {e}"
+    divide = hm.get("divide")
+    if divide is None and hm.get("bytes"):
+        unit = ctx.metric_units.get(metric)
+        if unit is None:
+            agent = "KiB" if metric.startswith("system.disk.") else "MiB"
+            ctx.approx(f"`{metric}`'s unit in Datadog is unknown (the export has no metric metadata for it); "
+                       f"assumed bytes, as the Datadog exporter sends. From the Datadog Agent it is in {agent}: "
+                       "re-export, or set `divide` for it in the mapping file")
+        elif unit not in _BYTE_UNITS:
+            ctx.approx(f"`{metric}` is in `{unit}` in Datadog; compared as bytes")
+        else:
+            divide = _BYTE_UNITS[unit]
+            divide = None if divide == 1 else divide
+            if divide:
+                ctx.notes.append(f"`{metric}` is in {unit}s in Datadog and in bytes in OTel; divided by {divide}")
+    elif divide:
+        ctx.notes.append(f"`{metric}` divided by {divide} (mapping file)")
+    if divide:
+        e = f"({e}) / {divide}"
+    return e
 
 
 # dash0.spans.red: SERVER spans, counted before Dash0's sampling rules, with a fixed label set. It answers
@@ -893,6 +934,42 @@ PASSTHRU = {"abs": "abs", "log2": "log2", "log10": "log10", "ceil": "ceil", "flo
 SMOOTHERS = {"ewma_3", "ewma_5", "ewma_10", "ewma_20", "median_3", "median_5", "median_7", "median_9",
              "autosmooth", "trend_line", "piecewise_constant"}
 UNSUPPORTED = {"anomalies", "forecast", "outliers", "robust_trend"}
+
+
+def _metric_leaves(node, refs):
+    """The metric queries under a formula or function node."""
+    if isinstance(node, MQ):
+        yield node
+    elif isinstance(node, Ref) and node.name in refs:
+        yield from _metric_leaves(refs[node.name], refs)
+    elif isinstance(node, Bin):
+        yield from _metric_leaves(node.left, refs)
+        yield from _metric_leaves(node.right, refs)
+    elif isinstance(node, Neg):
+        yield from _metric_leaves(node.expr, refs)
+    elif isinstance(node, Call):
+        for a in node.args:
+            yield from _metric_leaves(a, refs)
+
+
+def translate_monitor(node, ctx: Ctx) -> PQ:
+    """A monitor query (`max(last_1h): a / b`). Datadog evaluates a formula or function point by point and
+    then applies the monitor's time aggregation over the window: `max_over_time((a / b)[1h:1m])`, not
+    `max(a) / max(b)`. A lone metric query aggregates its own samples (translate_mq). Datadog's documented
+    exception: `sum` or `avg` over `.as_count()` queries aggregates each query over the window first, then
+    applies the formula (a ratio of totals)."""
+    if isinstance(node, MQ) or not _per_bucket(ctx):
+        return translate(node, ctx)
+    leaves = list(_metric_leaves(node, ctx.refs))
+    if not leaves or (ctx.time_agg in ("sum", "avg") and
+                      all(any(m[0] == "as_count" for m in leaf.modifiers) for leaf in leaves)):
+        return translate(node, ctx)
+    steps = [_rollup_secs(dict(leaf.modifiers).get("rollup") or []) for leaf in leaves]
+    step = max((s for s in steps if s), key=seconds, default="1m")
+    inner = dataclasses.replace(ctx, time_agg=None, window=step, per_step=True)
+    pq = translate(node, inner)
+    ctx.status = inner.status
+    return PQ(_over_window(pq.expr, ctx, step), pq.groups, pq.scalar)
 
 
 def translate(node, ctx: Ctx) -> PQ:

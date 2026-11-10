@@ -57,7 +57,7 @@ Channels: `@slack-ops-alerts`
 
 ### 🔴 Checkout latency anomaly
 Datadog (query alert): `avg(last_15m):anomalies(avg:checkout.queue.depth{env:prod}, 'basic', 2) >= 1`  
-Dash0: `avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[15m])) >= $__threshold` 
+Dash0: `avg_over_time((avg (avg_over_time({otel_metric_name="checkout.queue.depth", deployment_environment_name="prod"}[1m])))[15m:1m]) >= $__threshold` 
 - `anomalies()` (Datadog ML function) has no PromQL equivalent; base query translated, threshold logic needs a human
 
 ### 🔴 Payment duration (log measure)
@@ -130,10 +130,10 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 
 - **Host CPU and load**  
   Datadog: `avg:system.cpu.user{$env} by {host}`  
-  Dash0: `100 * avg by (host_name) ({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env})`
+  Dash0: `100 * avg by (host_name) (avg_over_time({otel_metric_name="system.cpu.utilization", cpu_mode="user", $env}[$__interval]))`
 - **Host CPU and load**  
   Datadog: `avg:system.load.1{$env}`  
-  Dash0: `avg ({otel_metric_name="system.cpu.load_average.1m", $env})`
+  Dash0: `avg (avg_over_time({otel_metric_name="system.cpu.load_average.1m", $env}[$__interval]))`
 - **Order conversion %**  
   Datadog: `100 * a / b  where a = sum:checkout.orders.count{$env}.as_count(); b = sum:checkout.requests.count{$env}.as_count()`  
   Dash0: `((100) * (sum (increase({otel_metric_name="checkout.orders.count", $env}[$__interval])))) / (sum (increase({otel_metric_name="checkout.requests.count", $env}[$__interval])))`

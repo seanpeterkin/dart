@@ -44,4 +44,4 @@ spec:
             plugin:
               kind: PrometheusTimeSeriesQuery
               spec:
-                query: sum ({otel_metric_name="app.requests"})
+                query: sum (avg_over_time({otel_metric_name="app.requests"}[$__interval]))

@@ -9,7 +9,7 @@ import re
 from ...core import logs as core_logs
 
 # A negated quoted phrase (-"a b" or NOT "a b") must stay one token, or its words become separate matchers.
-_TOKEN = re.compile(r'\s*(-?(?:NOT\s+)?(?:@?[\w.\-]+:(?:"[^"]*"|\([^)]*\)|\S+))|-?(?:NOT\s+)?"[^"]*"|\(|\)|OR\b|AND\b|NOT\b|\S+)')
+_TOKEN = re.compile(r'\s*(-?(?:NOT\s+)?(?:@?[\w.\-]+:(?:"[^"]*"|\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|\S+))|-?(?:NOT\s+)?"[^"]*"|\(|\)|OR\b|AND\b|NOT\b|\S+)')
 
 
 def tokenize(q):
@@ -36,6 +36,39 @@ class Untranslatable(ValueError):
     """The search has no Dash0 log filter (too many alternatives)."""
 
 
+_COMPARE = re.compile(r"^(>=|<=|>|<)\s*(\S+)$")
+_RANGE = re.compile(r"^([\[{])\s*(\S+)\s+TO\s+(\S+)\s*([\]}])$", re.I)
+
+
+def _numeric(facet, val):
+    """`>=500`, `<5`, `[500 TO 599]`, `{1 TO *}` -> a regex over the attribute's decimal values, or None when
+    `val` is not a numeric comparison. Log attributes are compared as text, so only whole-number bounds can be
+    matched; anything else is Untranslatable rather than a literal `">=500"` match that never fires."""
+    cmp_, rng = _COMPARE.match(val), _RANGE.match(val)
+    if not (cmp_ or rng):
+        return None
+
+    def bound(b):
+        if b == "*":
+            return None
+        if not re.fullmatch(r"\d+", b):
+            raise Untranslatable(f"`{facet}:{val}` compares numbers; only whole-number bounds of 0 or more can be "
+                                 "matched on a log attribute")
+        return int(b)
+    if cmp_:
+        n = bound(cmp_.group(2))
+        if n is None:
+            raise Untranslatable(f"`{facet}:{val}` has no bound")
+        lo, hi = {">=": (n, None), ">": (n + 1, None), "<=": (0, n), "<": (0, n - 1)}[cmp_.group(1)]
+    else:
+        lo, hi = bound(rng.group(2)), bound(rng.group(3))
+        lo = 0 if lo is None else lo + (rng.group(1) == "{")
+        hi = None if hi is None else hi - (rng.group(4) == "}")
+    rx = core_logs.int_range_regex(lo, hi)
+    if not rx:
+        raise Untranslatable(f"`{facet}:{val}` matches no value")
+    return rx
+
 def _term(t, mapping, notes):
     """One search token (`status:error`, `-@http.status_code:5*`, `"text"`) -> (key, op, values), or None."""
     neg = False
@@ -61,6 +94,8 @@ def _term(t, mapping, notes):
             vals = mapped
         elif facet == "index":
             return None
+        elif _numeric(facet, val) is not None:
+            return (mapping.log_field(facet), "not_matches" if neg else "matches", [_numeric(facet, val)])
         else:
             key = mapping.log_field(facet)
             vals = [mapping.log_value(facet, v) for v in vals]
@@ -112,9 +147,12 @@ class BoolParser:
         return ("terms", terms) if terms else ("and", [])
 
 
+_FLIP = {"is": "is_not", "is_not": "is", "matches": "not_matches", "not_matches": "matches"}
+
+
 def _flip(term):
     key, op, vals = term
-    return (key, "is" if op == "is_not" else "is_not", vals)
+    return (key, _FLIP[op], vals)
 
 
 def dnf(node, flip, error=None):

@@ -58,7 +58,7 @@ class FakeDatadog:
         return self._call("monitors", [{"id": 1, "name": "cpu", "query": "avg(last_5m):avg:system.cpu.user{*} > 90"}])
 
     def metric_metadata(self, name):
-        return self._call("metric_metadata", {"type": "gauge"})
+        return self._call("metric_metadata", {"type": "gauge", "unit": "percent"})
 
     def synthetic_tests(self):
         return self._call("synthetic_tests", [{"public_id": "aaa-bbb-001", "name": "home", "type": "dns"}])
@@ -147,7 +147,7 @@ class DatadogExportOwnershipTest(unittest.TestCase):
 
     def test_refuses_a_symlink_at_every_bundle_path_and_leaves_its_target_alone(self):
         # listed here, not imported: dropping a name from the source's list must fail this test
-        for name in ("dashboards", "monitors.json", "metric-types.json", "synthetics"):
+        for name in ("dashboards", "monitors.json", "metric-types.json", "metric-units.json", "synthetics"):
             with self.subTest(name=name):
                 root = tempfile.mkdtemp(dir=self.tmp.name)
                 self.out = os.path.join(root, "bundle")
@@ -182,7 +182,7 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         with open(os.path.join(self.out, "dashboards", "abc-111-aaa.json")) as f:
             self.assertEqual(json.load(f)["title"], "new")
         self.assertEqual(sorted(os.listdir(self.out)), [".dart-datadog-bundle", ".gitignore", "dashboards", "export.json",
-                                                        "metric-types.json", "monitors.json", "synthetics"])
+                                                        "metric-types.json", "metric-units.json", "monitors.json", "synthetics"])
 
     def test_accepts_a_datadog_export_json(self):
         marker = b'{"version": 1, "source": "datadog", "filters": {}}'
@@ -191,9 +191,10 @@ class DatadogExportOwnershipTest(unittest.TestCase):
         written = tree(self.out)
         self.assertEqual(json.loads(written.pop("export.json")), {"version": 1, "source": "datadog", "filters": {}})
         self.assertEqual(sorted(written), [".dart-datadog-bundle", ".gitignore", "dashboards", "dashboards/abc-111-aaa.json", "metric-types.json",
-                                           "monitors.json", "synthetics", "synthetics/aaa-bbb-001.json"])
+                                           "metric-units.json", "monitors.json", "synthetics", "synthetics/aaa-bbb-001.json"])
         self.assertEqual(json.loads(written["dashboards/abc-111-aaa.json"])["id"], "abc-111-aaa")
         self.assertEqual(json.loads(written["metric-types.json"]), {"system.cpu.user": "gauge"})
+        self.assertEqual(json.loads(written["metric-units.json"]), {"system.cpu.user": "percent"})
 
 
 if __name__ == "__main__":

@@ -362,5 +362,81 @@ class ComparisonFindingsTest(unittest.TestCase):
         self.assertNotIn("$device,", load_q.replace("$device}", "$device,"))
 
 
+class CorrectnessFixesTest(unittest.TestCase):
+    """Correctness fixes from the comparison with another migrator (2026-11-09), each checked live where it
+    changes what a query reads."""
+
+    def test_log_numeric_ranges_are_integer_regexes(self):
+        """`@http.status_code:>=500` became the literal `http_status_code=">=500"`, which never matches."""
+        from dart.sources.datadog.logs import Untranslatable as LogsUntranslatable, logs_selector, logtable_filters
+        m = mapping()
+        self.assertIn('http_status_code=~"^(?:[5-9][0-9]{2}|[1-9][0-9]{3,})$"', logs_selector("@http.status_code:>=500", m, []))
+        self.assertIn('http_status_code=~"^(?:5[0-9][0-9])$"', logs_selector("@http.status_code:[500 TO 599]", m, []))
+        self.assertIn('http_status_code!~"^(?:4[0-9][0-9])$"', logs_selector("-@http.status_code:[400 TO 499]", m, []))
+        self.assertIn('http_status_code=~"^(?:50[1-9]|', logs_selector("@http.status_code:{500 TO *}", m, []))
+        self.assertEqual(logtable_filters("@http.status_code:[500 TO 599]", m, []),
+                         [{"key": "http.status_code", "operator": "matches", "value": "^(?:5[0-9][0-9])$"}])
+        for q in ("@duration:>1.5", "@http.status_code:<0"):
+            with self.subTest(q=q), self.assertRaises(LogsUntranslatable):
+                logs_selector(q, m, [])
+
+    def test_int_range_regex_matches_exactly_the_range(self):
+        from dart.core.logs import int_range_regex
+        for lo, hi in ((0, 0), (0, 9), (5, 5), (10, 19), (99, 1000), (123, 4567), (499, 501), (500, None), (0, None)):
+            rx = re.compile(f"^(?:{int_range_regex(lo, hi)})$")
+            for n in range(0, 6000):
+                self.assertEqual(bool(rx.match(str(n))), n >= lo and (hi is None or n <= hi), (lo, hi, n))
+            for text in ("0500", "-5", "5.0", ""):
+                self.assertFalse(rx.match(text), (lo, hi, text))
+
+    def test_monitor_formulas_aggregate_per_point(self):
+        """Datadog applies a formula per point, then the time aggregation: max(a/b), not max(a)/max(b)."""
+        _, e = convert("max(last_1h):avg:x.used{*} / avg:x.max{*} > 0.9")
+        self.assertTrue(e["promql"].startswith("max_over_time(((avg (avg_over_time({otel_metric_name=\"x.used\"}[1m]))) / "
+                                               "(avg (avg_over_time({otel_metric_name=\"x.max\"}[1m]))))[1h:1m])"), e["promql"])
+        _, e = convert("avg(last_5m):clamp_min(avg:x.gauge{*}, 0) > 1")
+        self.assertIn("avg_over_time((clamp_min(avg (avg_over_time(", e["promql"])
+        # Datadog's documented as_count rule: sum/avg of as_count queries is a ratio of totals
+        _, e = convert("sum(last_4h):sum:a.count{*}.as_count() / sum:b.count{*}.as_count() > 0.1")
+        self.assertTrue(e["promql"].startswith('(sum (increase({otel_metric_name="a.count"}[4h]))) / '), e["promql"])
+        _, e = convert("avg(last_1h):avg:x.used{*}.rollup(avg, 300) / avg:x.max{*}.rollup(avg, 300) > 0.9")
+        self.assertIn("[1h:300s])", e["promql"])
+
+    def test_byte_units_follow_datadog_metadata(self):
+        """OTel reports bytes; Datadog has system.mem.* in bytes from the Datadog exporter (checked live) but in
+        MiB from the Datadog Agent, so the unit comes from Datadog's metric metadata."""
+        def run(units, m=None):
+            mon = {"id": 1, "name": "m", "type": "query alert", "query": "avg(last_5m):avg:system.mem.used{host:a} > 8000",
+                   "message": "", "options": {"thresholds": {"critical": 8000}}, "tags": []}
+            from dart.sources.datadog.monitors import MonitorConverter
+            return MonitorConverter(m or mapping(), {}, SOURCE.info, units).convert(mon)[1]
+        e = run({"system.mem.used": "mebibyte"})
+        self.assertIn(") / 1048576 > $__threshold", e["promql"])
+        self.assertEqual(e["status"], "translated")
+        e = run({"system.mem.used": "byte"})
+        self.assertNotIn("1048576", e["promql"])
+        self.assertEqual(e["status"], "translated")
+        e = run({})
+        self.assertNotIn("1048576", e["promql"])
+        self.assertEqual(e["status"], "approximated")
+        self.assertIn("unit in Datadog is unknown", notes(e))
+        e = run({}, mapping("host_metrics:\n  system.mem.used: {otel: system.memory.usage, filters: {system_memory_state: used}, divide: 1048576}\n"))
+        self.assertIn(") / 1048576", e["promql"])
+
+    def test_counter_host_metrics_average_devices(self):
+        _, e = convert("avg(last_5m):avg:system.net.bytes_rcvd{*} by {host} > 1000")
+        self.assertTrue(e["promql"].startswith("avg by (host_name) (rate("), e["promql"])
+
+    def test_dashboard_gauges_average_each_interval(self):
+        """A chart point is the average of its interval, Datadog's default gauge rollup (live: a queue-depth
+        panel read 10% high from one instant sample)."""
+        def dash(q):
+            ctx = dq.Ctx(mapping=mapping(), mode="dashboard", window="$__interval", metric_types={"x.gauge": "gauge"})
+            return dq.translate(dq.parse(q), ctx).expr
+        self.assertEqual(dash("avg:x.gauge{*} by {host}"),
+                         'avg by (host_name) (avg_over_time({otel_metric_name="x.gauge"}[$__interval]))')
+        self.assertEqual(dash("max:x.gauge{*}.rollup(max)"), 'max (max_over_time({otel_metric_name="x.gauge"}[$__interval]))')
+
+
 if __name__ == "__main__":
     unittest.main()

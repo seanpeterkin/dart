@@ -3,7 +3,7 @@
 Credentials: DD_SITE, and DD_ACCESS_TOKEN (a personal or service access token) or DD_API_KEY + DD_APP_KEY
 (read-only scopes are enough).
 
-Bundle: dashboards/<id>.json, monitors.json, metric-types.json, synthetics/<public_id>.json,
+Bundle: dashboards/<id>.json, monitors.json, metric-types.json, metric-units.json, synthetics/<public_id>.json,
 .dart-datadog-bundle (ownership marker), .gitignore (the bundle holds secrets) and export.json:
 {"version": 1, "source": "datadog", "filters": {...}}, written last. Export takes a lock in <out>,
 fetches everything, stages it in <out>/.dart-datadog-staging-*, then publishes (see core.bundle).
@@ -24,7 +24,7 @@ from ...core.report import JSON_NAME
 from ..base import Source
 
 SOURCE_KEY = "datadog"
-BUNDLE_PATHS = ("dashboards", "monitors.json", "metric-types.json", "synthetics")   # what export writes
+BUNDLE_PATHS = ("dashboards", "monitors.json", "metric-types.json", "metric-units.json", "synthetics")   # what export writes
 MARKER = core_bundle.marker(SOURCE_KEY)
 STAGING_PREFIX = core_bundle.staging_prefix(SOURCE_KEY)
 LIST_DIRS = ("dashboards", "synthetics")
@@ -229,12 +229,15 @@ class DatadogSource(Source):
         for q in queries:
             names.update(re.findall(r"(?:avg|sum|min|max|count|p\d+):([A-Za-z_][\w.]*)\{", q))
             names.update(re.findall(r"(?<![\w.:])([a-z_][\w]*\.[\w.]+)\{", q))
-        types = {}
+        types, units = {}, {}
         for n in sorted(names):
             meta = dd.metric_metadata(n)
             if meta.get("type"):
                 types[n] = meta["type"]
+            if meta.get("unit"):
+                units[n] = meta["unit"]
         files["metric-types.json"] = types
+        files["metric-units.json"] = units
         print(f"  metadata for {len(types)}/{len(names)} metrics")
         files.update(self._fetch_synthetics(dd, args))
         files[EXPORT_FILE] = {"version": EXPORT_VERSION, "source": SOURCE_KEY, "filters": _filters(args)}
@@ -268,10 +271,11 @@ class DatadogSource(Source):
 
         mapping = Mapping(getattr(args, "mapping", None))
         types = _load_json(os.path.join(bundle, "metric-types.json"), {})
+        units = _load_json(os.path.join(bundle, "metric-units.json"), {}, kind=dict)
         result = ConvertResult()
 
         ddir = os.path.join(bundle, "dashboards")
-        dconv = DashboardConverter(mapping, types, self.info)
+        dconv = DashboardConverter(mapping, types, self.info, units)
         for fn in _json_files(ddir):
             dd = _load_json(os.path.join(ddir, fn), kind=dict)
             title = _text(dd.get("title"), f"Datadog dashboard {dd.get('id', fn[:-5])}")
@@ -280,7 +284,7 @@ class DatadogSource(Source):
                                            report={"name": title, "id": dd.get("id"), "widgets": widgets,
                                                    "variables": dict(dconv.variable_matchers)}))
 
-        mconv = MonitorConverter(mapping, types, self.info)
+        mconv = MonitorConverter(mapping, types, self.info, units)
         # by id, so a re-export that lists monitors in another order converts identically (#34)
         monitors = _load_json(os.path.join(bundle, "monitors.json"), [], kind=list)
         if not all(isinstance(m, dict) for m in monitors):

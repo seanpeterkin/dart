@@ -322,7 +322,7 @@ metric_tags:
 | `log_status` | log `status:` value | severity range | `error` to ERROR or FATAL, `warn` to WARN |
 | `case_sensitive_labels` | (list) | labels compared exactly | Resource identity labels; all other tag values match case-insensitively because Datadog lowercases them |
 
-A `host_metrics` entry takes `otel` (the metric to query), and optionally `filters` (extra label matchers; a value starting with `~` is a regex, matched against the whole value), `scale` (a multiplier, for example 100 to turn a fraction into a percentage) and `kind: counter` for cumulative counters. For anything more complex, `expr` takes a full PromQL template where `{agg}`, `{by}` and `{filters}` are filled in from the original query; DART anchors any `=~` or `!~` regex in it to whole values. `mapping.example.yaml` in the repository has a starting point.
+A `host_metrics` entry takes `otel` (the metric to query), and optionally `filters` (extra label matchers; a value starting with `~` is a regex, matched against the whole value), `scale` (a multiplier, for example 100 to turn a fraction into a percentage), `divide` (a divisor, for example 1048576 for a metric Datadog has in MiB) and `kind: counter` for cumulative counters. Memory, swap and disk byte metrics are divided by the unit Datadog's metric metadata names (`metric-units.json` in the export): bytes from the Datadog exporter, MiB or KiB from the Datadog Agent. Without that metadata DART assumes bytes and marks the rule approximated. For anything more complex, `expr` takes a full PromQL template where `{agg}`, `{by}` and `{filters}` are filled in from the original query; DART anchors any `=~` or `!~` regex in it to whole values. `mapping.example.yaml` in the repository has a starting point.
 
 ## What translates
 
@@ -335,14 +335,16 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Distributions (OTel histograms): `p95:` `avg:` `count:` `sum:` | `histogram_quantile` / `histogram_avg` / `histogram_count` / `histogram_sum` | Translated |
 | Tags `service`, `env`, `host`, `version` and other tags | OTel attributes as labels (`service_name`, `payment_provider` …) | Translated |
 | `otel.`-prefixed metrics | The original OTel metric | Translated |
-| Agent-style host metrics (`system.cpu.user`, `system.load.1`, `system.mem.usable`, `system.net.bytes_rcvd` …) | OTel hostmetrics | Translated |
+| Agent-style host metrics (`system.cpu.user`, `system.load.1`, `system.mem.usable`, `system.net.bytes_rcvd` …) | OTel hostmetrics, in the unit Datadog's metadata names | Translated |
+| Gauges in dashboards | The average of each chart interval (`avg_over_time(...[$__interval])`), Datadog's default rollup; `.rollup(max)` without an interval uses its method per interval | Translated |
 | APM `trace.<op>.hits` / `.errors` / latency of server operations | `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span before its sampling rules, as Datadog computes `trace.*` metrics | Translated |
 | APM `trace.*` of client or unmapped operations, or filtered / grouped by other attributes | `dash0.spans` counts and `dash0.spans.duration` latency (sampled) | Approximated |
-| Log searches (`service:x status:error @attr:v "text"`) | `dash0.logs` counts, or LogTable filters | Translated |
+| Log searches (`service:x status:error @attr:v "text"`), including whole-number comparisons and ranges (`@http.status_code:>=500`, `[500 TO 599]`) | `dash0.logs` counts, or LogTable filters; a numeric range becomes a regex over the value's digits | Translated |
 | Span searches in dashboards (`spans` data source) and `trace-analytics` monitors: count, and avg / sum / median / pcNN of `@duration`, with `service`, `env`, `resource_name`, `status`, `span.kind`, `operation_name` and `@attribute` filters | `dash0.spans` counts and `dash0.spans.duration` latency (monitors keep Datadog's nanosecond thresholds) | Approximated (Datadog reads indexed spans) |
 | Template variables (`$env`) | Dash0 filter variables. A name with `-` or `.` (`Device-ID`, `device.ip`) gets an identifier name (`Device_ID`) and every reference is renamed to match; the dashboard still shows the original name | Translated |
 | Formulas and comparisons, `top()`, `week_before()`, `timeshift()`, `per_second()`, `per_minute()`, `abs()`, `default_zero()`, `count_nonzero()` … | PromQL arithmetic, `topk` / `bottomk`, `offset`, `rate`, `or vector(0)`, `count` … | Translated |
 | Metric, query, log and `pct_change` / `change` monitors with warning and critical thresholds | Check rules with degraded and failed thresholds | Translated |
+| Monitor formulas and functions (`max(last_1h): a / b`, `clamp_min(...)`) | The formula per minute (or per `.rollup()` interval), then the time aggregation over the window, as Datadog evaluates them: `max_over_time((a / b)[1h:1m])`. `sum` or `avg` over `.as_count()` queries aggregates each query first, Datadog's documented exception | Translated |
 | `@slack-`, `@pagerduty-`, `@opsgenie-`, `@webhook-`, `@teams-`, e-mail handles | Dash0 notification channels | Translated |
 | Timeseries, query value, toplist, table, pie / sunburst, note, group, log stream widgets | TimeSeriesChart, StatChart, TimeSeriesTable, PieChart, Markdown, grid sections, LogTable | Translated |
 | `cumsum()`, `diff()`, smoothing functions, heatmap / distribution / change widgets, ratio formulas in single-value widgets, `min:` / `max:` on distributions | Closest PromQL equivalent | Approximated |
@@ -350,6 +352,7 @@ Metric, APM and log queries translate directly. Datadog-only features are flagge
 | Composite, service check, SLO, event, process and RUM monitors | Not converted; the report suggests the Dash0 equivalent | Needs review |
 | Host map, SLO, service summary, event stream, iframe and image widgets | Markdown placeholder panel | Needs review |
 | Log aggregations over a measure (anything other than count) | Not converted | Needs review |
+| Log comparisons with decimal or negative bounds (`@duration:>1.5`) | Not converted (a log attribute is compared as text) | Needs review |
 | Span searches with full text, numeric ranges, an OR across fields, or an aggregation other than count and duration | Not converted | Needs review |
 | Log stream widgets whose search a LogTable filter cannot express (full-text search with a wildcard, or several full-text terms joined by OR) | Markdown placeholder panel | Needs review |
 
@@ -463,7 +466,7 @@ Export flags: `--project SLUG` (repeatable) limits monitors and alerts to those 
 
 | Command | What it does | Flags |
 | --- | --- | --- |
-| `export datadog` | Saves dashboards, monitors, synthetic tests and metric types from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
+| `export datadog` | Saves dashboards, monitors, synthetic tests and metric types and units from Datadog | `--out DIR` (default `datadog-export`), `--dashboard-filter TEXT` (repeatable), `--dashboard-id ID` (repeatable or comma-separated), `--monitor-tags TAGS`, `--synthetic-filter TEXT` (repeatable), `--synthetic-tags TAGS`, `--no-dashboards`, `--no-monitors`, `--no-synthetics` |
 | `convert datadog` | Writes Dash0 YAML, the Terraform module and the report from a bundle | `--bundle DIR` (default `datadog-export`), `--out DIR` (default `dash0/datadog`), `--mapping FILE`, `--dataset NAME`, `--validate` |
 | `migrate datadog` | `export` then `convert` in one run; output to `--out` (default `dash0/datadog`), the bundle to `--bundle` (default `datadog-export`) | All flags of both |
 | `compare datadog` | Evaluates each monitor in Datadog and its check rule in Dash0 over the same window, and each synthetic test's latest Datadog result against a Dash0 test run | `--out DIR` (the convert output, default `dash0/datadog`), `--mapping FILE` |

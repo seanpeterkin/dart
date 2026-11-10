@@ -26,6 +26,6 @@ None found in alert messages.
 
 - **Requests**  
   Datadog: `sum:app.requests{*}`  
-  Dash0: `sum ({otel_metric_name="app.requests"})`
+  Dash0: `sum (avg_over_time({otel_metric_name="app.requests"}[$__interval]))`
 
 </details>
