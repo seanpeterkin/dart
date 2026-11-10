@@ -50,7 +50,7 @@ Channels: `@webhook-incident-bot`
 Datadog (query alert): `percentile(last_10m):p95:trace.http.server.request{service:checkout,env:prod} > 0.5`  
 Dash0: `histogram_quantile(0.95, sum (rate({otel_metric_name="dash0.spans.red", otel_span_kind="SERVER", service_name="checkout", deployment_environment_name="prod"}[10m]))) > $__threshold` · ✔ returns data  
 Channels: `@teams-checkout-channel`
-- read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead
+- read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics
 
 ### ✅ Order volume drop
 Datadog (query alert): `pct_change(avg(last_5m),last_1h):sum:checkout.orders.count{env:prod}.as_count() < -50`  
@@ -113,8 +113,8 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 |---|---|---|---|
 | Host CPU and load | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier · ∅ no data yet |  |
 | Order conversion % | query_value | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | ratio over the whole window shown as the mean of per-interval ratios |
-| Top endpoints by hits | toplist | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
-| p95 latency by service | query_table | ✅ · ✔ returns data (checked without $service) · ✖ bad_data: 1:2: parse error: unexpected identifier (checked without $service) | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
+| Top endpoints by hits | toplist | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
+| p95 latency by service | query_table | ✅ · ✔ returns data (checked without $service) · ✖ bad_data: 1:2: parse error: unexpected identifier (checked without $service) | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | Request duration | heatmap | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | heatmap rendered as p50/p95/p99 lines (Dash0HeatmapChart needs a histogram query) |
 | Note | note | ✅  |  |
 | Error logs by service | timeseries | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier |  |
@@ -171,7 +171,7 @@ Dash0: `1e9 * histogram_avg(sum (rate({otel_metric_name="dash0.spans.duration", 
 |---|---|---|---|
 | Usable memory % | timeseries | ✅ · ✔ returns data |  |
 | Network in (bytes/s) | timeseries | ✅ · ✔ returns data |  |
-| Error ratio | query_value | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier | read from `dash0.spans.red`, which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics. If nothing samples your spans, `apm_unsampled: true` reads the stored spans (`dash0.spans`) instead |
+| Error ratio | query_value | ✅ · ✖ bad_data: 1:2: parse error: unexpected identifier | read from `dash0.spans.red`, Dash0's RED metric (its service views read it too), which Dash0 computes from every span it receives before its sampling rules, as Datadog computes `trace.*` metrics |
 | Queue depth change | change | 🟡 · ✖ bad_data: 1:2: parse error: unexpected identifier | change widget shown as a table of current values |
 | Free Text | free_text | ✅  |  |
 | Iframe | iframe | 🔴  | iframes are not supported in Dash0 dashboards |
