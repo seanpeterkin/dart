@@ -1,6 +1,6 @@
 # Exact versions CI installs (pip install -r requirements.txt -c constraints.txt) and pip-audit checks.
 # Dependabot keeps them current; regenerate with pip-compile on the oldest supported Python (3.10).
-certifi==2026.10.23
+certifi==2026.11.20
 charset-normalizer==3.5.2
 idna==3.20
 pyyaml==6.0.3
