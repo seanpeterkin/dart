@@ -1,4 +1,4 @@
 # Python 3.10 or later. CI installs these against constraints.txt (exact versions).
 requests>=2.34.2
 urllib3>=2.8.0
-PyYAML>=6.0.3
+PyYAML>=6.0.4
